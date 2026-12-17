@@ -1,0 +1,6 @@
+{
+  "name": "MSN 桌面助手",
+  "description": "MSN 桌面助手 — 日历 · 天气 · 记事本 · 闹钟提醒",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
