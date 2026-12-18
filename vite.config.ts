@@ -33,6 +33,8 @@ export default defineConfig(() => {
     optimizeDeps: {
       include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
     },
+    clearScreen: false,
+    envPrefix: ['VITE_', 'TAURI_ENV_*'],
     resolve: {
       dedupe: ['react', 'react-dom'],
       alias: {
@@ -40,6 +42,8 @@ export default defineConfig(() => {
       },
     },
     server: {
+      port: 3000,
+      strictPort: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

@@ -13,10 +13,14 @@ import {
   type RepeatMode,
 } from '../utils/widgetLogic';
 import { CustomSelect, type SelectOption } from './CustomSelect';
+import {
+  loadRemoteDesktopState,
+  saveRemindersToDesktop,
+} from '../utils/desktopBridge';
 
 export type { ReminderItem, RepeatMode };
 
-const STORAGE_KEY = 'msn_widget_reminders_v1';
+const STORAGE_KEY = 'desktop_widget_reminders_v1';
 
 const INITIAL_REMINDERS: ReminderItem[] = [
   {
@@ -110,6 +114,7 @@ export function ReminderPanel() {
   const [alarmMinute, setAlarmMinute] = useState(30);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const didHydrateRef = useRef(false);
 
   const dayOptions = useMemo<SelectOption[]>(() => {
     const count = getDaysInMonth(alarmYear, alarmMonth);
@@ -120,10 +125,27 @@ export function ReminderPanel() {
   }, [alarmYear, alarmMonth]);
 
   useEffect(() => {
+    let active = true;
+    loadRemoteDesktopState().then((remote) => {
+      if (!active) return;
+      if (remote?.reminders) {
+        setReminders(remote.reminders);
+      }
+      didHydrateRef.current = true;
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(reminders));
     } catch {
       // ignore storage errors
+    }
+    if (didHydrateRef.current) {
+      void saveRemindersToDesktop(reminders);
     }
   }, [reminders]);
 

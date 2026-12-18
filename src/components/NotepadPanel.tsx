@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getNoteTabLabel, type NoteItem } from '../utils/widgetLogic';
+import {
+  loadRemoteDesktopState,
+  saveNotesToDesktop,
+} from '../utils/desktopBridge';
 
 export type { NoteItem };
 
-const STORAGE_KEY = 'msn_widget_notes_v1';
+const STORAGE_KEY = 'desktop_widget_notes_v1';
 
 const INITIAL_NOTES: NoteItem[] = [
   {
     id: 'n-1',
     title: '12/17 工作周报草稿',
-    body: '1. 完成 MSN 风格小巧桌面日历天气组件视觉对齐；\n2. 确认冬至（12月22日）及元旦假期（1月1日-3日）排班；\n3. 周末降温至 1°C-2°C，提醒同事注意防寒保暖。',
+    body: '1. 完成小巧桌面日历天气组件视觉对齐与交互优化；\n2. 确认冬至（12月22日）及元旦假期（1月1日-3日）排班；\n3. 周末降温至 1°C-2°C，提醒同事注意防寒保暖。',
   },
   {
     id: 'n-2',
@@ -38,15 +42,33 @@ export function NotepadPanel() {
   });
   const [activeIdx, setActiveIdx] = useState(0);
   const [savedNotice, setSavedNotice] = useState('已自动保存');
+  const didHydrateRef = useRef(false);
 
   const safeIdx = Math.min(activeIdx, notes.length - 1);
   const currentNote = notes[safeIdx] ?? INITIAL_NOTES[0];
+
+  useEffect(() => {
+    let active = true;
+    loadRemoteDesktopState().then((remote) => {
+      if (!active) return;
+      if (remote?.notes && remote.notes.length > 0) {
+        setNotes(remote.notes);
+      }
+      didHydrateRef.current = true;
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
     } catch {
       // ignore storage errors
+    }
+    if (didHydrateRef.current) {
+      void saveNotesToDesktop(notes);
     }
   }, [notes]);
 
