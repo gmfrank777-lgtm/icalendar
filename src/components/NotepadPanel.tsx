@@ -1,111 +1,115 @@
-import { useEffect, useRef, useState } from 'react';
-import { getNoteTabLabel, type NoteItem } from '../utils/widgetLogic';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { getTodayDateParts } from '../data/lunarCalendar';
 import {
-  loadRemoteDesktopState,
-  saveNotesToDesktop,
-} from '../utils/desktopBridge';
+  formatDateString,
+  getDailyMemo,
+  getRecordedMemoDates,
+  pad2,
+  parseIsoDate,
+  stepIsoDate,
+  type NoteItem,
+} from '../utils/widgetLogic';
 
 export type { NoteItem };
 
-const STORAGE_KEY = 'desktop_widget_notes_v1';
+interface NotepadPanelProps {
+  notes: NoteItem[];
+  activeDate: string;
+  onSelectDate: (isoDate: string) => void;
+  onUpdateMemo: (isoDate: string, body: string) => void;
+  autoFocusBodyToken: number;
+  onJumpToDate: (isoDate: string) => void;
+  onManualPersist: () => void;
+}
 
-const INITIAL_NOTES: NoteItem[] = [
-  {
-    id: 'n-1',
-    title: '12/17 工作周报草稿',
-    body: '1. 完成小巧桌面日历天气组件视觉对齐与交互优化；\n2. 确认冬至（12月22日）及元旦假期（1月1日-3日）排班；\n3. 周末降温至 1°C-2°C，提醒同事注意防寒保暖。',
-  },
-  {
-    id: 'n-2',
-    title: '冬至聚餐菜单',
-    body: '冬至（12月22日）：羊肉萝卜汤锅、手工韭菜水饺、清炒豌豆尖、桂花酒酿小圆子。',
-  },
-  {
-    id: 'n-3',
-    title: '采购清单',
-    body: '- 加湿器滤芯 x2\n- 挂耳咖啡（中深烘）\n- 鲜牛奶与全麦吐司',
-  },
-];
+function formatChipDate(isoDate: string, currentYear: number): string {
+  const parsed = parseIsoDate(isoDate);
+  if (!parsed) return isoDate;
+  const mm = String(parsed.month).padStart(2, '0');
+  const dd = String(parsed.day).padStart(2, '0');
+  return parsed.year === currentYear
+    ? `${mm}/${dd}`
+    : `${String(parsed.year).slice(-2)}/${mm}/${dd}`;
+}
 
-export function NotepadPanel() {
-  const [notes, setNotes] = useState<NoteItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return INITIAL_NOTES;
-  });
-  const [activeIdx, setActiveIdx] = useState(0);
+export function NotepadPanel({
+  notes,
+  activeDate,
+  onSelectDate,
+  onUpdateMemo,
+  autoFocusBodyToken,
+  onJumpToDate,
+  onManualPersist,
+}: NotepadPanelProps) {
   const [savedNotice, setSavedNotice] = useState('已自动保存');
-  const didHydrateRef = useRef(false);
+  const [confirmClearArmed, setConfirmClearArmed] = useState(false);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const safeIdx = Math.min(activeIdx, notes.length - 1);
-  const currentNote = notes[safeIdx] ?? INITIAL_NOTES[0];
+  const todayParts = getTodayDateParts();
+  const todayIso = formatDateString(todayParts.year, todayParts.month, todayParts.day);
+
+  const parsedActive = useMemo(() => {
+    const parsed = parseIsoDate(activeDate);
+    if (parsed) return parsed;
+    return {
+      year: todayParts.year,
+      month: todayParts.month,
+      day: todayParts.day,
+      dateObj: new Date(todayParts.year, todayParts.month - 1, todayParts.day),
+    };
+  }, [activeDate, todayParts.year, todayParts.month, todayParts.day]);
+
+  const currentMemo = useMemo(() => getDailyMemo(notes, activeDate), [notes, activeDate]);
+  const currentBody = currentMemo?.body ?? '';
+  const recordedDates = useMemo(() => getRecordedMemoDates(notes), [notes]);
+  const isToday = activeDate === todayIso;
+  const displayDateLabel = `${parsedActive.year}年${pad2(parsedActive.month)}月${pad2(parsedActive.day)}日`;
+
+  // Focus memo editor when navigated from Calendar right-click / double-click / preview card
+  useEffect(() => {
+    if (autoFocusBodyToken <= 0) return;
+    const timer = window.setTimeout(() => {
+      const el = bodyTextareaRef.current;
+      if (!el) return;
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    }, 20);
+    return () => window.clearTimeout(timer);
+  }, [autoFocusBodyToken, activeDate]);
 
   useEffect(() => {
-    let active = true;
-    loadRemoteDesktopState().then((remote) => {
-      if (!active) return;
-      if (remote?.notes && remote.notes.length > 0) {
-        setNotes(remote.notes);
-      }
-      didHydrateRef.current = true;
-    });
+    if (!confirmClearArmed) return;
+    const timer = window.setTimeout(() => setConfirmClearArmed(false), 3000);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmClearArmed(false);
+    };
+    document.addEventListener('keydown', handleKey);
     return () => {
-      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', handleKey);
     };
-  }, []);
+  }, [confirmClearArmed]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
-    } catch {
-      // ignore storage errors
-    }
-    if (didHydrateRef.current) {
-      void saveNotesToDesktop(notes);
-    }
-  }, [notes]);
-
-  const updateCurrentNote = (patch: Partial<NoteItem>) => {
-    setNotes((prev) =>
-      prev.map((item, idx) => (idx === safeIdx ? { ...item, ...patch } : item))
-    );
+    setConfirmClearArmed(false);
     setSavedNotice('已自动保存');
-  };
+  }, [activeDate]);
 
-  const handleNewNote = () => {
-    const created: NoteItem = {
-      id: `n-${Date.now()}`,
-      title: `新笔记 ${notes.length + 1}`,
-      body: '',
-    };
-    setNotes((prev) => [created, ...prev]);
-    setActiveIdx(0);
-  };
-
-  const handleDeleteNote = () => {
-    setNotes((prev) => {
-      const next = prev.filter((_, idx) => idx !== safeIdx);
-      if (next.length === 0) {
-        return [{ id: `n-${Date.now()}`, title: '新笔记', body: '' }];
-      }
-      return next;
-    });
-    setActiveIdx((prevIdx) => Math.max(0, Math.min(prevIdx, notes.length - 2)));
+  const handleClearClick = () => {
+    if (!currentBody) return;
+    if (!confirmClearArmed) {
+      setConfirmClearArmed(true);
+      return;
+    }
+    onUpdateMemo(activeDate, '');
+    setConfirmClearArmed(false);
+    setSavedNotice('已清空当日备忘');
   };
 
   const handleManualSave = () => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
-    } catch {
-      // ignore
-    }
+    onManualPersist();
     setSavedNotice('已手动保存');
   };
 
@@ -114,79 +118,156 @@ export function NotepadPanel() {
       id="panel-notepad"
       role="tabpanel"
       aria-labelledby="tab-notepad"
-      className="flex-1 min-h-0 overflow-y-auto p-gutter-lg flex flex-col gap-gutter-sm"
+      className="relative flex-1 min-h-0 overflow-hidden p-gutter-lg flex flex-col gap-gutter-sm"
     >
-      <div className="flex items-center justify-between gap-gutter-sm">
-        <div
-          className="flex items-center gap-gutter-xs overflow-x-auto"
-          role="tablist"
-          aria-label="笔记列表"
-        >
-          {notes.map((note, idx) => {
-            const isSelected = idx === safeIdx;
-            return (
-              <button
-                key={note.id}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                onClick={() => setActiveIdx(idx)}
-                className={`px-gutter-sm py-0.5 rounded font-label text-body-sm whitespace-nowrap shrink-0 transition-colors ${
-                  isSelected
-                    ? 'bg-light-primary text-light-on-primary'
-                    : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
-                }`}
-              >
-                {getNoteTabLabel(note.title)}
-              </button>
-            );
-          })}
+      {/* Daily Memo Header: Fixed-Width Date Switcher (YYYY年MM月DD日) + Jump to Calendar */}
+      <div className="shrink-0 flex items-center justify-between gap-gutter-sm">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            aria-label="上一天"
+            title="上一天"
+            onClick={() => onSelectDate(stepIsoDate(activeDate, -1))}
+            className="w-6 h-6 inline-flex items-center justify-center rounded border border-light-outline-variant/60 text-light-on-surface hover:bg-light-surface-container-low shrink-0"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+
+          <span
+            title={displayDateLabel}
+            className="w-[128px] shrink-0 text-center font-title text-title-md text-light-on-surface tabular-nums whitespace-nowrap select-none"
+          >
+            {displayDateLabel}
+          </span>
+
+          <button
+            type="button"
+            aria-label="下一天"
+            title="下一天"
+            onClick={() => onSelectDate(stepIsoDate(activeDate, 1))}
+            className="w-6 h-6 inline-flex items-center justify-center rounded border border-light-outline-variant/60 text-light-on-surface hover:bg-light-surface-container-low shrink-0"
+          >
+            <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={handleNewNote}
-          className="px-gutter-sm py-0.5 rounded border border-light-outline-variant/60 font-label text-body-sm text-light-primary hover:bg-holiday-mint-tint whitespace-nowrap shrink-0"
-        >
-          + 新建
-        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {!isToday && (
+            <button
+              type="button"
+              onClick={() => onSelectDate(todayIso)}
+              className="px-2 py-0.5 rounded border border-light-outline-variant/60 font-label text-body-sm text-light-primary hover:bg-holiday-mint-tint whitespace-nowrap"
+            >
+              回今天
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onJumpToDate(activeDate)}
+            title={`回到日历查看 ${activeDate}`}
+            aria-label={`跳转到日历查看 ${activeDate}`}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant/60 font-label text-body-sm text-light-on-surface-variant hover:text-light-primary hover:bg-holiday-mint-tint whitespace-nowrap transition-colors"
+          >
+            <CalendarDays className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>日历</span>
+          </button>
+        </div>
       </div>
 
-      <input
-        type="text"
-        value={currentNote.title}
-        onChange={(e) => updateCurrentNote({ title: e.target.value })}
-        aria-label="笔记标题"
-        className="w-full bg-transparent border-0 border-b border-light-outline-variant/40 px-0 py-gutter-xs font-title text-title-md text-light-on-surface focus:outline-none focus:ring-0 focus:border-light-primary"
-      />
+      {/* Recorded Memo Dates Quick Strip */}
+      <div className="shrink-0 flex items-center gap-1.5 min-w-0">
+        {recordedDates.length > 0 ? (
+          <>
+            <span className="font-label text-[11px] text-light-on-surface-variant whitespace-nowrap shrink-0">
+              已记 <span className="font-mono tabular-nums text-light-primary">{recordedDates.length}</span> 天
+            </span>
+            <div
+              className="flex items-center gap-1 overflow-x-auto py-0.5 min-w-0"
+              role="tablist"
+              aria-label="已记录的日期"
+            >
+              {recordedDates.map((iso) => {
+                const isSelected = iso === activeDate;
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    title={iso}
+                    onClick={() => onSelectDate(iso)}
+                    className={`px-1.5 py-0.5 rounded font-mono text-[11px] tabular-nums whitespace-nowrap shrink-0 transition-colors ${
+                      isSelected
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-primary hover:bg-holiday-mint-tint'
+                    }`}
+                  >
+                    {formatChipDate(iso, todayParts.year)}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <span className="font-body text-[11px] text-light-on-surface-variant/80 truncate py-0.5">
+            每日备忘按天自动归档，支持在日历中双击或右键任意日期快速记录
+          </span>
+        )}
+      </div>
 
-      <textarea
-        rows={5}
-        value={currentNote.body}
-        onChange={(e) => updateCurrentNote({ body: e.target.value })}
-        aria-label="笔记正文"
-        placeholder="在这里记录灵感、备忘或工作事项..."
-        className="flex-1 min-h-0 w-full rounded border border-light-outline-variant/60 bg-light-surface-container-low/40 p-gutter-sm font-body text-body-md text-light-on-surface leading-relaxed focus:bg-light-surface-container-lowest focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary resize-none"
-      />
+      {/* Ruled Daily Memo Paper Sheet */}
+      <div className="relative flex-1 min-h-0 rounded-md border border-light-outline-variant/60 bg-memo-paper overflow-hidden flex focus-within:border-light-primary focus-within:ring-1 focus-within:ring-light-primary/35 transition-colors">
+        <div
+          aria-hidden="true"
+          className="w-1 shrink-0 bg-gradient-to-b from-light-primary/65 via-light-primary/35 to-weather-sky-tint"
+        />
+        <textarea
+          ref={bodyTextareaRef}
+          value={currentBody}
+          onChange={(e) => {
+            onUpdateMemo(activeDate, e.target.value);
+            setSavedNotice('已自动保存');
+          }}
+          aria-label={`${parsedActive.year}年${parsedActive.month}月${parsedActive.day}日 每日备忘`}
+          placeholder={`记录 ${parsedActive.month}月${parsedActive.day}日 的待办、想法或备忘...`}
+          style={{
+            backgroundAttachment: 'local',
+            backgroundImage:
+              'repeating-linear-gradient(to bottom, transparent 0px, transparent 23px, var(--memo-rule-color) 23px, var(--memo-rule-color) 24px)',
+            backgroundPosition: '0 8px',
+            backgroundSize: '100% 24px',
+          }}
+          className="flex-1 min-h-0 w-full bg-transparent px-3 py-2 font-body text-[13px] leading-[24px] text-light-on-surface placeholder:text-light-on-surface-variant/60 focus:outline-none resize-none"
+        />
+      </div>
 
-      <div className="flex items-center justify-between pt-gutter-xs">
+      {/* Footer Status & Actions */}
+      <div className="shrink-0 flex items-center justify-between pt-0.5">
         <span className="font-body text-body-sm text-light-on-surface-variant">
           {savedNotice} ·{' '}
-          <span className="tabular-nums">{currentNote.body.length} 字</span>
+          <span className="tabular-nums">{currentBody.length} 字</span>
         </span>
         <div className="flex items-center gap-gutter-xs">
           <button
             type="button"
-            onClick={handleDeleteNote}
-            className="px-gutter-sm py-gutter-xs rounded border border-light-outline-variant/60 font-label text-label-md text-light-tertiary hover:bg-light-surface-container-low whitespace-nowrap shrink-0"
+            disabled={currentBody.length === 0}
+            onClick={handleClearClick}
+            className={`px-gutter-sm py-gutter-xs rounded border font-label text-label-md whitespace-nowrap shrink-0 transition-colors ${
+              currentBody.length === 0
+                ? 'border-light-outline-variant/40 text-light-on-surface-variant/45 cursor-not-allowed'
+                : confirmClearArmed
+                ? 'border-light-error bg-light-error text-light-on-error hover:opacity-90'
+                : 'border-light-outline-variant/60 text-light-tertiary hover:bg-light-surface-container-low'
+            }`}
           >
-            删除记事
+            {confirmClearArmed ? '确认清空' : '清空备忘'}
           </button>
           <button
             type="button"
             onClick={handleManualSave}
             className="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container whitespace-nowrap shrink-0"
           >
-            保存笔记
+            保存备忘
           </button>
         </div>
       </div>

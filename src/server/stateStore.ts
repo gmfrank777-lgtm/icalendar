@@ -61,7 +61,7 @@ export function sanitizeReminders(input: unknown): ReminderItem[] | null {
 }
 
 export function sanitizeNotes(input: unknown): NoteItem[] | null {
-  if (!Array.isArray(input) || input.length > 100) return null;
+  if (!Array.isArray(input) || input.length > 1000) return null;
   const cleaned: NoteItem[] = [];
   for (const item of input) {
     if (!item || typeof item !== 'object') return null;
@@ -74,11 +74,15 @@ export function sanitizeNotes(input: unknown): NoteItem[] | null {
     ) {
       return null;
     }
-    cleaned.push({
+    const note: NoteItem = {
       id: obj.id.slice(0, 64),
       title: obj.title.slice(0, 120),
       body: obj.body.slice(0, 10000),
-    });
+    };
+    if (typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date.trim())) {
+      note.date = obj.date.trim();
+    }
+    cleaned.push(note);
   }
   return cleaned;
 }

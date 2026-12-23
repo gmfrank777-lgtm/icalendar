@@ -16,7 +16,82 @@ async function startServer() {
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, runtime: 'nodejs', app: 'desktop-assistant' });
+    res.json({ ok: true, runtime: 'nodejs', app: 'icalendar' });
+  });
+
+  app.get('/api/location', async (_req, res) => {
+    const fetchWithTimeout = async (url: string, timeoutMs = 4000) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, {
+          signal: controller.signal,
+          headers: { 'User-Agent': 'icalendar/1.0' },
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      const r = await fetchWithTimeout('https://whois.pconline.com.cn/ipJson.jsp?json=true');
+      if (r.ok) {
+        const buf = await r.arrayBuffer();
+        const text = new TextDecoder('gbk').decode(buf).trim();
+        const data = JSON.parse(text) as {
+          pro?: string;
+          city?: string;
+          region?: string;
+          cityCode?: string;
+          regionCode?: string;
+          err?: string;
+        };
+        if (!data.err && (data.pro || data.city)) {
+          res.json({
+            countryCode: 'CN',
+            province: data.pro || '',
+            city: data.city || '',
+            district: data.region || '',
+            adcode: data.regionCode && data.regionCode !== '0' ? data.regionCode : data.cityCode,
+          });
+          return;
+        }
+      }
+    } catch {
+      // fall through to secondary provider
+    }
+
+    try {
+      const r = await fetchWithTimeout('https://ip9.com.cn/get');
+      if (r.ok) {
+        const json = (await r.json()) as {
+          ret?: number;
+          data?: {
+            country_code?: string;
+            prov?: string;
+            city?: string;
+            area?: string;
+            lat?: string;
+            lng?: string;
+          };
+        };
+        if (json.ret === 200 && json.data) {
+          res.json({
+            countryCode: (json.data.country_code || 'CN').toUpperCase(),
+            province: json.data.prov || '',
+            city: json.data.city || '',
+            district: json.data.area || '',
+            lat: json.data.lat ? Number(json.data.lat) : undefined,
+            lon: json.data.lng ? Number(json.data.lng) : undefined,
+          });
+          return;
+        }
+      }
+    } catch {
+      // fall through
+    }
+
+    res.status(502).json({ error: '无法获取网络定位信息' });
   });
 
   app.get('/api/state', (_req, res) => {
@@ -66,7 +141,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`桌面助手 Node.js 服务已启动: http://localhost:${PORT}`);
+    console.log(`icalendar Node.js 服务已启动: http://localhost:${PORT}`);
   });
 }
 

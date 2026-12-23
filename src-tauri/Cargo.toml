@@ -1,18 +1,26 @@
 [package]
-name = "desktop-assistant"
+name = "icalendar"
 version = "1.0.0"
-description = "桌面助手 — 日历 · 天气 · 记事本 · 闹钟提醒"
-authors = ["Desktop Assistant"]
+description = "icalendar — 轻量桌面个人日历 · 天气 · 每日备忘 · 闹钟提醒"
+authors = ["icalendar"]
 edition = "2021"
 
 [lib]
-name = "desktop_assistant_lib"
+name = "icalendar_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-winrt-notification = "0.8"
+winreg = "0.56"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

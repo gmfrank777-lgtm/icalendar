@@ -1,4 +1,6 @@
 import type { NoteItem, ReminderItem } from './widgetLogic';
+import type { GeneralSettings } from './appPreferences';
+import type { AssistantSettings } from './smartAssistant';
 
 export interface CityPreference {
   label: string;
@@ -9,6 +11,33 @@ export interface DesktopStatePayload {
   city?: CityPreference;
   reminders?: ReminderItem[];
   notes?: NoteItem[];
+  general?: GeneralSettings;
+  assistant?: AssistantSettings;
+}
+
+export interface ActivitySnapshot {
+  workStreakSecs: number;
+  waterElapsedSecs: number;
+  idleSecs: number;
+  isFullscreenDnd: boolean;
+}
+
+export interface DesktopRuntimeInfo {
+  name: string;
+  version: string;
+  tauriVersion?: string;
+  platform: string;
+  arch: string;
+  runtime: 'tauri' | 'web';
+  dataDir?: string | null;
+}
+
+export const APP_REPO_URL = 'https://github.com/gmfrank777-lgtm/icalendar';
+
+export function getBuildAppVersion(): string {
+  return typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim()
+    ? __APP_VERSION__.trim()
+    : '1.0.0';
 }
 
 export function isTauriRuntime(): boolean {
@@ -25,11 +54,9 @@ export function loadRemoteDesktopState(): Promise<DesktopStatePayload | null> {
       try {
         const { invoke } = await import('@tauri-apps/api/core');
         const raw = await invoke<string | null>('load_desktop_state');
-        if (raw) {
-          return JSON.parse(raw) as DesktopStatePayload;
-        }
+        return raw ? (JSON.parse(raw) as DesktopStatePayload) : null;
       } catch {
-        // fallback to Node.js API if Tauri IPC unavailable
+        return null;
       }
     }
 
@@ -60,36 +87,39 @@ async function mirrorStateToTauri(partial: DesktopStatePayload): Promise<void> {
 }
 
 export async function saveCityToDesktop(city: CityPreference): Promise<void> {
-  await Promise.allSettled([
-    mirrorStateToTauri({ city }),
-    fetch('/api/state/city', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(city),
-    }),
-  ]);
+  if (isTauriRuntime()) {
+    await mirrorStateToTauri({ city });
+    return;
+  }
+  await fetch('/api/state/city', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(city),
+  }).catch(() => {});
 }
 
 export async function saveRemindersToDesktop(reminders: ReminderItem[]): Promise<void> {
-  await Promise.allSettled([
-    mirrorStateToTauri({ reminders }),
-    fetch('/api/state/reminders', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reminders }),
-    }),
-  ]);
+  if (isTauriRuntime()) {
+    await mirrorStateToTauri({ reminders });
+    return;
+  }
+  await fetch('/api/state/reminders', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reminders }),
+  }).catch(() => {});
 }
 
 export async function saveNotesToDesktop(notes: NoteItem[]): Promise<void> {
-  await Promise.allSettled([
-    mirrorStateToTauri({ notes }),
-    fetch('/api/state/notes', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ notes }),
-    }),
-  ]);
+  if (isTauriRuntime()) {
+    await mirrorStateToTauri({ notes });
+    return;
+  }
+  await fetch('/api/state/notes', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes }),
+  }).catch(() => {});
 }
 
 export async function startDesktopWindowDrag(): Promise<void> {
@@ -99,5 +129,279 @@ export async function startDesktopWindowDrag(): Promise<void> {
     await getCurrentWindow().startDragging();
   } catch {
     // ignore outside Tauri window
+  }
+}
+
+export async function minimizeDesktopWindow(): Promise<void> {
+  // With skipTaskbar enabled, tuck cleanly into the system tray instead of minimizing off-screen
+  await hideDesktopWindow();
+}
+
+export async function hideDesktopWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('hide_main_window');
+  } catch {
+    // ignore outside Tauri window
+  }
+}
+
+export async function updateDesktopTrayTooltip(tooltip: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('update_tray_tooltip', { tooltip });
+  } catch {
+    // ignore outside Tauri window
+  }
+}
+
+export function requestBrowserNotificationPermission(): void {
+  if (isTauriRuntime() || typeof window === 'undefined' || !('Notification' in window)) {
+    return;
+  }
+  try {
+    if (Notification.permission === 'default') {
+      void Notification.requestPermission();
+    }
+  } catch {
+    // ignore permission errors
+  }
+}
+
+export async function triggerDesktopAlarmAlert(title: string, body: string): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('trigger_alarm_alert', { title, body });
+      return;
+    } catch {
+      // fall through to web notification fallback
+    }
+  }
+
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    try {
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body });
+      }
+    } catch {
+      // ignore browser notification failures
+    }
+  }
+}
+
+export async function clearDesktopAlarmAlert(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('clear_alarm_alert');
+  } catch {
+    // ignore outside Tauri window
+  }
+}
+
+export async function saveGeneralToDesktop(general: GeneralSettings): Promise<void> {
+  await mirrorStateToTauri({ general });
+}
+
+export async function saveAssistantToDesktop(assistant: AssistantSettings): Promise<void> {
+  await mirrorStateToTauri({ assistant });
+}
+
+export async function setDesktopTrayIconRgba(
+  width: number,
+  height: number,
+  rgba: number[]
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('set_tray_icon_rgba', { width, height, rgba });
+  } catch {
+    // ignore outside Tauri
+  }
+}
+
+export async function resetDesktopTrayIcon(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('reset_tray_icon');
+  } catch {
+    // ignore
+  }
+}
+
+export async function getDesktopAutoStart(): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('get_auto_start');
+  } catch {
+    return null;
+  }
+}
+
+export async function setDesktopAutoStart(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return enabled;
+  const { invoke } = await import('@tauri-apps/api/core');
+  return await invoke<boolean>('set_auto_start', { enabled });
+}
+
+export async function getDesktopAutoHideOnBlur(): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('get_auto_hide_on_blur');
+  } catch {
+    return null;
+  }
+}
+
+export async function setDesktopAutoHideOnBlur(enabled: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('set_auto_hide_on_blur', { enabled });
+  } catch {
+    // ignore
+  }
+}
+
+export async function listenAutoHideChanged(
+  handler: (enabled: boolean) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    return await listen<boolean>('auto-hide-changed', (event) => {
+      handler(Boolean(event.payload));
+    });
+  } catch {
+    return () => {};
+  }
+}
+
+export async function sendGentleDesktopNotification(title: string, body: string): Promise<void> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('send_gentle_notification', { title, body });
+      return;
+    } catch {
+      // fallback below
+    }
+  }
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    try {
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body });
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function getDesktopActivitySnapshot(): Promise<ActivitySnapshot | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<ActivitySnapshot>('get_activity_snapshot');
+  } catch {
+    return null;
+  }
+}
+
+export async function resetDesktopWorkStreak(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('reset_work_streak');
+  } catch {
+    // ignore
+  }
+}
+
+export async function resetDesktopWaterTimer(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('reset_water_timer');
+  } catch {
+    // ignore
+  }
+}
+
+export async function getDesktopRuntimeInfo(): Promise<DesktopRuntimeInfo> {
+  const fallback: DesktopRuntimeInfo = {
+    name: 'icalendar',
+    version: getBuildAppVersion(),
+    platform: typeof navigator !== 'undefined' ? navigator.platform || 'web' : 'web',
+    arch: '',
+    runtime: 'web',
+    dataDir: null,
+  };
+  if (!isTauriRuntime()) return fallback;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const info = await invoke<Partial<DesktopRuntimeInfo>>('get_runtime_info');
+    return {
+      name: info.name || fallback.name,
+      version: info.version || fallback.version,
+      tauriVersion: info.tauriVersion,
+      platform: info.platform || fallback.platform,
+      arch: info.arch || '',
+      runtime: 'tauri',
+      dataDir: info.dataDir ?? null,
+    };
+  } catch {
+    return { ...fallback, runtime: 'tauri' };
+  }
+}
+
+export async function openDesktopDataDir(): Promise<string | null> {
+  if (!isTauriRuntime()) return '仅桌面客户端支持打开本地数据目录';
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('open_data_dir');
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+export async function openExternalUrl(url: string): Promise<string | null> {
+  if (isTauriRuntime()) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('open_external_url', { url });
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+  return null;
+}
+
+export async function listenTrayAction(
+  handler: (action: 'calendar' | 'settings') => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  try {
+    const { listen } = await import('@tauri-apps/api/event');
+    const unlisten = await listen<string>('tray-action', (event) => {
+      if (event.payload === 'calendar' || event.payload === 'settings') {
+        handler(event.payload);
+      }
+    });
+    return unlisten;
+  } catch {
+    return () => {};
   }
 }

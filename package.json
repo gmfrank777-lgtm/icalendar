@@ -1,7 +1,12 @@
 {
-  "name": "react-example",
+  "name": "icalendar",
+  "description": "icalendar — 轻量桌面个人日历 · 天气 · 每日备忘 · 闹钟提醒",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gmfrank777-lgtm/icalendar.git"
+  },
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
@@ -12,30 +17,28 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "clean": "rm -rf dist server.js src-tauri/target",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/utils/widgetLogic.test.ts src/utils/weatherService.test.ts src/utils/alarmScheduler.test.ts src/utils/smartAssistant.test.ts src/utils/appPreferences.test.ts src/utils/zodiacChoreography.test.ts src/data/lunarCalendar.test.ts src/server/stateStore.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.1",
     "@vitejs/plugin-react": "^6.1.1",
-    "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
+    "lunar-typescript": "^1.8.8",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

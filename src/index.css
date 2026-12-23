@@ -1,9 +1,42 @@
 @import "tailwindcss";
 
+/* Offline bundled variable Latin fonts (OFL) — zero external network requests */
+@font-face {
+  font-family: "Commissioner";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/commissioner-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Red Hat Display";
+  font-style: normal;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url("./fonts/red-hat-display-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Spline Sans Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("./fonts/spline-sans-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
   --color-weather-sky-tint: #E6F2FF;
   --color-holiday-mint-tint: #F0F9F7;
+  --color-workday-tint: #ECEFF4;
+  --color-holiday-badge: #DE2910;
+  --color-workday-badge: #2563EB;
   --color-chart-mint-fill: #D9F7EC;
+  --color-chart-line: #68C7AE;
+  --color-memo-paper: #FFFEFA;
   --color-success: #007A5A;
   --color-warning: #B45309;
 
@@ -55,12 +88,12 @@
   --spacing-section: 32px;
   --spacing-page-margin: 24px;
 
-  --font-display: "Red Hat Display", "Noto Sans SC", sans-serif;
-  --font-headline: "Red Hat Display", "Noto Sans SC", sans-serif;
-  --font-title: "Commissioner", "Noto Sans SC", sans-serif;
-  --font-body: "Commissioner", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-label: "Commissioner", "Noto Sans SC", sans-serif;
-  --font-mono: "Spline Sans Mono", "Noto Sans SC", monospace;
+  --font-display: "Red Hat Display", "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-headline: "Red Hat Display", "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-title: "Commissioner", "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Commissioner", "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-label: "Commissioner", "Microsoft YaHei UI", "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Spline Sans Mono", "Cascadia Mono", "Consolas", ui-monospace, "Microsoft YaHei UI", monospace;
 
   --text-display-lg: 48px;
   --text-display-lg--line-height: 54px;
@@ -116,8 +149,176 @@
 }
 
 @layer base {
+  :root {
+    --memo-rule-color: rgba(0, 103, 90, 0.085);
+    --scrollbar-thumb: rgba(100, 116, 139, 0.28);
+    --scrollbar-thumb-hover: rgba(100, 116, 139, 0.52);
+    --scrollbar-thumb-active: rgba(100, 116, 139, 0.68);
+  }
+
+  /* Accent Palettes (Light) */
+  :root[data-accent="blue"] {
+    --color-light-primary: #0060AB;
+    --color-light-primary-container: #0B74C7;
+    --color-light-on-primary-container: #EFF6FF;
+    --color-holiday-mint-tint: #EBF4FF;
+    --color-chart-mint-fill: #D6E9FF;
+    --color-chart-line: #5BA4E6;
+    --memo-rule-color: rgba(0, 96, 171, 0.085);
+  }
+
+  :root[data-accent="amber"] {
+    --color-light-primary: #B45309;
+    --color-light-primary-container: #C9640E;
+    --color-light-on-primary-container: #FFFBEB;
+    --color-holiday-mint-tint: #FEF7EC;
+    --color-chart-mint-fill: #FDE6C4;
+    --color-chart-line: #E09348;
+    --memo-rule-color: rgba(180, 83, 9, 0.09);
+  }
+
+  :root[data-accent="violet"] {
+    --color-light-primary: #6D28D9;
+    --color-light-primary-container: #7C3AED;
+    --color-light-on-primary-container: #F5F3FF;
+    --color-holiday-mint-tint: #F3EEFF;
+    --color-chart-mint-fill: #E4D8FF;
+    --color-chart-line: #9D76F0;
+    --memo-rule-color: rgba(109, 40, 217, 0.085);
+  }
+
+  /* Dark Theme Base */
+  :root[data-theme="dark"] {
+    --color-weather-sky-tint: #162436;
+    --color-holiday-mint-tint: #122926;
+    --color-workday-tint: #1E2530;
+    --color-holiday-badge: #FF6B5B;
+    --color-workday-badge: #60A5FA;
+    --color-chart-mint-fill: #153833;
+    --color-chart-line: #34B3A0;
+    --color-memo-paper: #1B232C;
+    --memo-rule-color: rgba(148, 163, 184, 0.14);
+    --scrollbar-thumb: rgba(148, 163, 184, 0.25);
+    --scrollbar-thumb-hover: rgba(148, 163, 184, 0.48);
+    --scrollbar-thumb-active: rgba(148, 163, 184, 0.65);
+
+    --color-light-primary: #34B3A0;
+    --color-light-on-primary: #06211D;
+    --color-light-primary-container: #0F766E;
+    --color-light-on-primary-container: #ECFEFF;
+    --color-light-secondary: #60A5FA;
+    --color-light-on-secondary: #08203E;
+    --color-light-secondary-container: #1E3A5F;
+    --color-light-on-secondary-container: #DBEAFE;
+    --color-light-tertiary: #F59E7B;
+    --color-light-on-tertiary: #2C1208;
+    --color-light-tertiary-container: #4B2316;
+    --color-light-on-tertiary-container: #FFDBD1;
+    --color-light-error: #F87171;
+    --color-light-on-error: #2B0808;
+    --color-light-error-container: #451A1A;
+    --color-light-on-error-container: #FFDAD6;
+    --color-light-background: #0F141A;
+    --color-light-on-background: #E8EEF5;
+    --color-light-surface: #121820;
+    --color-light-surface-dim: #0B1016;
+    --color-light-surface-bright: #1E2733;
+    --color-light-surface-container-lowest: #19212B;
+    --color-light-surface-container-low: #1F2935;
+    --color-light-surface-container: #24303E;
+    --color-light-surface-container-high: #2A3747;
+    --color-light-surface-container-highest: #314052;
+    --color-light-on-surface: #E8EEF5;
+    --color-light-surface-variant: #25333A;
+    --color-light-on-surface-variant: #9EB0BD;
+    --color-light-outline: #64748B;
+    --color-light-outline-variant: #334155;
+    --color-light-inverse-surface: #E8EEF5;
+    --color-light-inverse-on-surface: #151C23;
+    --color-light-inverse-primary: #00675A;
+  }
+
+  /* Accent Palettes (Dark) */
+  :root[data-theme="dark"][data-accent="blue"] {
+    --color-light-primary: #5BA8F7;
+    --color-light-on-primary: #061D38;
+    --color-light-primary-container: #1D5FA8;
+    --color-light-on-primary-container: #EFF6FF;
+    --color-holiday-mint-tint: #14253B;
+    --color-chart-mint-fill: #1A3352;
+    --color-chart-line: #5BA8F7;
+  }
+
+  :root[data-theme="dark"][data-accent="amber"] {
+    --color-light-primary: #F59E0B;
+    --color-light-on-primary: #271303;
+    --color-light-primary-container: #B45309;
+    --color-light-on-primary-container: #FFFBEB;
+    --color-holiday-mint-tint: #2B2012;
+    --color-chart-mint-fill: #3B2B15;
+    --color-chart-line: #F59E0B;
+  }
+
+  :root[data-theme="dark"][data-accent="violet"] {
+    --color-light-primary: #A78BFA;
+    --color-light-on-primary: #1B0E38;
+    --color-light-primary-container: #6D28D9;
+    --color-light-on-primary-container: #F5F3FF;
+    --color-holiday-mint-tint: #211838;
+    --color-chart-mint-fill: #2E214F;
+    --color-chart-line: #A78BFA;
+  }
+
+  html {
+    font-size: 16px;
+  }
+
   body {
     font-family: var(--font-body);
+  }
+
+  /* Slim modern desktop scrollbars across the whole app (WebView2 / Chromium) */
+  *::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-hover);
+    border-width: 0;
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-thumb-active);
+    border-width: 0;
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
   }
 }
 

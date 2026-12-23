@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, LocateFixed } from 'lucide-react';
+import { ChevronDown, LocateFixed, RefreshCw } from 'lucide-react';
 import {
   ALL_CITIES,
   CHINA_REGIONS,
   HOT_CITY_LABELS,
   buildHourlyForecast,
   buildSevenDays,
+  findCityByLabel,
   type ChinaCity,
   type HourlyPoint,
+  type LiveWeatherData,
 } from '../data/chinaCities';
 import { HeroWeatherIcon, MiniWeatherIcon } from './WeatherIcons';
 import { CustomSelect } from './CustomSelect';
@@ -16,7 +18,14 @@ import { filterCities } from '../utils/widgetLogic';
 interface WeatherPanelProps {
   currentCity: ChinaCity;
   isAutoLocation: boolean;
+  liveWeather: LiveWeatherData | null;
+  weatherLoading: boolean;
+  weatherError: string | null;
+  locating: boolean;
+  locateError: string | null;
   onSelectCity: (city: ChinaCity, autoFlag: boolean) => void;
+  onLocateNetwork: () => void;
+  onRefreshWeather: () => void;
 }
 
 function buildHourlyPaths(points: HourlyPoint[]): { areaPath: string; linePath: string } {
@@ -40,12 +49,12 @@ function buildHourlyPaths(points: HourlyPoint[]): { areaPath: string; linePath: 
   const temps = points.map((p) => p.temp);
   const maxT = Math.max(...temps);
   const minT = Math.min(...temps);
+  const isFlat = maxT === minT;
   const range = Math.max(1, maxT - minT);
 
   const xs = [25, 95, 165, 235, 305, 375, 445, 485];
   const coords = points.map((pt, idx) => {
-    const norm = (maxT - pt.temp) / range;
-    const y = Math.round(30 + norm * 24);
+    const y = isFlat ? 42 : Math.round(30 + ((maxT - pt.temp) / range) * 24);
     return { x: xs[idx] ?? 25 + idx * 65, y };
   });
 
@@ -65,7 +74,14 @@ function buildHourlyPaths(points: HourlyPoint[]): { areaPath: string; linePath: 
 export function WeatherPanel({
   currentCity,
   isAutoLocation,
+  liveWeather,
+  weatherLoading,
+  weatherError,
+  locating,
+  locateError,
   onSelectCity,
+  onLocateNetwork,
+  onRefreshWeather,
 }: WeatherPanelProps) {
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -75,16 +91,51 @@ export function WeatherPanel({
   const popoverContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const sevenDays = useMemo(() => buildSevenDays(currentCity), [currentCity]);
+  const fallbackSevenDays = useMemo(() => buildSevenDays(currentCity), [currentCity]);
+  const sevenDays = liveWeather?.sevenDays ?? fallbackSevenDays;
   const activeDay = sevenDays[selectedDayIdx] ?? sevenDays[0];
   const hourlyPoints = useMemo(
-    () => buildHourlyForecast(activeDay, selectedDayIdx),
-    [activeDay, selectedDayIdx]
+    () =>
+      liveWeather?.hourlyByDay[selectedDayIdx] ??
+      buildHourlyForecast(activeDay, selectedDayIdx),
+    [liveWeather, activeDay, selectedDayIdx]
   );
   const { areaPath, linePath } = useMemo(
     () => buildHourlyPaths(hourlyPoints),
     [hourlyPoints]
   );
+
+  const heroTemp =
+    selectedDayIdx === 0 && liveWeather ? liveWeather.currentTemp : activeDay.high;
+  const heroCond =
+    selectedDayIdx === 0 && liveWeather ? liveWeather.currentCond : activeDay.cond;
+  const heroIcon =
+    selectedDayIdx === 0 && liveWeather ? liveWeather.currentIcon : activeDay.icon;
+
+  const statusText = useMemo(() => {
+    if (locating) return '正在获取当前网络定位...';
+    if (locateError) return locateError;
+    if (weatherLoading && !liveWeather) return '正在获取实时天气...';
+    if (weatherLoading && liveWeather) return '正在刷新实时天气...';
+    if (weatherError && !liveWeather) return '实时天气获取失败 · 显示参考数据';
+    if (isAutoLocation) {
+      return liveWeather
+        ? `当前网络定位 · ${liveWeather.updatedAt} 更新`
+        : '当前网络定位 · 更新中';
+    }
+    const displayName = currentCity.label.replace(' · ', '');
+    return liveWeather
+      ? `已切换至 ${displayName} · ${liveWeather.updatedAt} 更新`
+      : `已切换至 ${displayName} · 更新中`;
+  }, [
+    locating,
+    locateError,
+    weatherLoading,
+    weatherError,
+    liveWeather,
+    isAutoLocation,
+    currentCity.label,
+  ]);
 
   const activeProvinceItems = useMemo(() => {
     const found =
@@ -94,7 +145,7 @@ export function WeatherPanel({
 
   const hotCities = useMemo(
     () =>
-      HOT_CITY_LABELS.map((lbl) => ALL_CITIES.find((c) => c.label === lbl)).filter(
+      HOT_CITY_LABELS.map((lbl) => findCityByLabel(lbl)).filter(
         (c): c is ChinaCity => Boolean(c)
       ),
     []
@@ -111,13 +162,14 @@ export function WeatherPanel({
   );
 
   const searchMatches = useMemo(
-    () => filterCities(ALL_CITIES, searchQuery, 8),
+    () => filterCities(ALL_CITIES, searchQuery, 30),
     [searchQuery]
   );
 
   useEffect(() => {
     setSelectedProvince(currentCity.prov);
-  }, [currentCity.prov]);
+    setSelectedDayIdx(0);
+  }, [currentCity.prov, currentCity.adcode]);
 
   useEffect(() => {
     if (!popoverOpen) return;
@@ -187,11 +239,22 @@ export function WeatherPanel({
               />
             </button>
           </div>
-          <p className="font-body text-body-sm text-light-on-surface-variant">
-            {isAutoLocation
-              ? '当前网络定位 · 几分钟前更新'
-              : `已切换至 ${currentCity.label.replace(' · ', '')} · 刚刚更新`}
-          </p>
+          <div className="flex items-center gap-1 font-body text-body-sm text-light-on-surface-variant">
+            <span>{statusText}</span>
+            <button
+              type="button"
+              onClick={onRefreshWeather}
+              disabled={weatherLoading || locating}
+              aria-label="手动刷新天气"
+              title="手动刷新天气"
+              className="inline-flex items-center justify-center p-0.5 rounded text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container-low focus:outline-none focus-visible:ring-1 focus-visible:ring-light-primary disabled:opacity-50 transition-colors shrink-0"
+            >
+              <RefreshCw
+                className={`w-3 h-3 ${weatherLoading ? 'animate-spin text-light-primary' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          </div>
 
           {/* Searchable China City/District Popover */}
           {popoverOpen && (
@@ -212,7 +275,12 @@ export function WeatherPanel({
                 />
                 <button
                   type="button"
-                  onClick={() => pickCity(ALL_CITIES[0], true)}
+                  onClick={() => {
+                    setPopoverOpen(false);
+                    setSearchQuery('');
+                    setSelectedDayIdx(0);
+                    onLocateNetwork();
+                  }}
                   className="px-gutter-sm py-1 rounded border border-light-outline-variant/60 bg-holiday-mint-tint font-label text-body-sm text-light-primary hover:bg-chart-mint-fill whitespace-nowrap shrink-0"
                 >
                   网络定位
@@ -261,7 +329,7 @@ export function WeatherPanel({
                         setSelectedProvince(prov);
                         const region = CHINA_REGIONS.find((r) => r.prov === prov);
                         const first = region?.items[0];
-                        const match = ALL_CITIES.find((c) => c.label === first?.label);
+                        const match = first ? findCityByLabel(first.label) : undefined;
                         if (match) {
                           onSelectCity(match, false);
                           setSelectedDayIdx(0);
@@ -281,7 +349,7 @@ export function WeatherPanel({
                       }
                       options={districtOptions}
                       onChange={(label) => {
-                        const match = ALL_CITIES.find((c) => c.label === label);
+                        const match = findCityByLabel(label);
                         if (match) pickCity(match, false);
                       }}
                       ariaLabel="选择市和区县"
@@ -301,10 +369,10 @@ export function WeatherPanel({
 
       {/* Current Weather Hero */}
       <div className="flex items-center gap-gutter-lg">
-        <HeroWeatherIcon kind={activeDay.icon} />
+        <HeroWeatherIcon kind={heroIcon} />
         <div className="flex items-center">
           <span className="font-display text-display-md text-light-on-surface tabular-nums">
-            {activeDay.high}
+            {heroTemp}
           </span>
           <span className="font-headline text-headline-md text-light-on-surface">
             °C
@@ -312,7 +380,7 @@ export function WeatherPanel({
         </div>
         <div className="flex flex-col">
           <span className="font-title text-title-md text-light-on-surface">
-            {activeDay.cond}
+            {heroCond}
           </span>
           <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
             高温{activeDay.high}° 低温{activeDay.low}°
@@ -334,7 +402,7 @@ export function WeatherPanel({
                 isSelected
                   ? idx === 0
                     ? 'bg-light-surface-container-low border border-light-outline-variant/40'
-                    : 'bg-weather-sky-tint border border-light-secondary/20'
+                    : 'bg-holiday-mint-tint border border-light-primary/25'
                   : 'hover:bg-light-surface-container-low border border-transparent'
               }`}
             >
@@ -365,17 +433,17 @@ export function WeatherPanel({
             aria-label="24小时气温与降水概率趋势"
           >
             <defs>
-              <linearGradient id="hourlyAreaFill" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stopColor="#D9F7EC" stopOpacity="0.85" />
-                <stop offset="50%" stopColor="#D9F7EC" stopOpacity="0.7" />
-                <stop offset="100%" stopColor="#E6F2FF" stopOpacity="0.85" />
+              <linearGradient id="hourlyAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" style={{ stopColor: 'var(--color-chart-mint-fill)' }} stopOpacity="0.92" />
+                <stop offset="65%" style={{ stopColor: 'var(--color-holiday-mint-tint)' }} stopOpacity="0.65" />
+                <stop offset="100%" style={{ stopColor: 'var(--color-holiday-mint-tint)' }} stopOpacity="0.18" />
               </linearGradient>
             </defs>
             <path d={areaPath} fill="url(#hourlyAreaFill)" />
             <path
               d={linePath}
               fill="none"
-              stroke="#8AD8C0"
+              style={{ stroke: 'var(--color-chart-line)' }}
               strokeWidth="2"
               vectorEffect="non-scaling-stroke"
             />
@@ -384,7 +452,8 @@ export function WeatherPanel({
               y1="82"
               x2="492"
               y2="82"
-              stroke="#8A929A"
+              style={{ stroke: 'var(--color-light-outline-variant)' }}
+              strokeOpacity="0.85"
               strokeWidth="1"
               vectorEffect="non-scaling-stroke"
             />

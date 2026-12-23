@@ -30,13 +30,20 @@ test('sanitizers accept valid desktop payloads and reject malformed inputs', () 
   assert.equal(validReminders?.length, 1);
   assert.equal(sanitizeReminders([{ id: 'r-1', text: '' }]), null);
 
-  const validNotes = sanitizeNotes([{ id: 'n-1', title: '周报', body: '内容' }]);
-  assert.equal(validNotes?.length, 1);
+  const validNotes = sanitizeNotes([
+    { id: 'n-1', title: '周报', body: '内容' },
+    { id: 'n-2', title: '12/18 事项', body: '开会', date: '2026-12-18' },
+    { id: 'n-3', title: '非法日期', body: '应丢弃日期字段', date: '2026/12/18' },
+  ]);
+  assert.equal(validNotes?.length, 3);
+  assert.equal(validNotes?.[0]?.date, undefined);
+  assert.equal(validNotes?.[1]?.date, '2026-12-18');
+  assert.equal(validNotes?.[2]?.date, undefined);
   assert.equal(sanitizeNotes('not-an-array'), null);
 });
 
 test('DesktopStateStore persists and recovers state across reads', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-assistant-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'icalendar-test-'));
   try {
     const store = new DesktopStateStore(tmpDir);
     assert.equal(store.read().city, undefined);
@@ -52,12 +59,17 @@ test('DesktopStateStore persists and recovers state across reads', () => {
         date: '2026-12-22',
       },
     ]);
-    store.updateNotes([{ id: 'n-test', title: '备忘', body: '正文' }]);
+    store.updateNotes([
+      { id: 'n-test', title: '备忘', body: '正文' },
+      { id: 'n-dated', title: '12/22 事项', body: '提交版本', date: '2026-12-22' },
+    ]);
 
     const reloaded = store.read();
     assert.deepEqual(reloaded.city, { label: '苏州市 · 姑苏区', isAuto: false });
     assert.equal(reloaded.reminders?.[0]?.text, '测试闹钟');
     assert.equal(reloaded.notes?.[0]?.title, '备忘');
+    assert.equal(reloaded.notes?.[0]?.date, undefined);
+    assert.equal(reloaded.notes?.[1]?.date, '2026-12-22');
 
     // Corrupt file recovery
     fs.writeFileSync(path.join(tmpDir, 'state.json'), '{broken json', 'utf8');

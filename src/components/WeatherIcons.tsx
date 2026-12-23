@@ -1,5 +1,17 @@
 import type { WeatherIconKind } from '../data/chinaCities';
 
+function Snowflake({ cx, cy, r, color }: { cx: number; cy: number; r: number; color: string }) {
+  const diag = Number((r * 0.72).toFixed(2));
+  return (
+    <g stroke={color} strokeWidth="1.6" strokeLinecap="round">
+      <line x1={cx} y1={cy - r} x2={cx} y2={cy + r} />
+      <line x1={cx - r} y1={cy} x2={cx + r} y2={cy} />
+      <line x1={cx - diag} y1={cy - diag} x2={cx + diag} y2={cy + diag} />
+      <line x1={cx + diag} y1={cy - diag} x2={cx - diag} y2={cy + diag} />
+    </g>
+  );
+}
+
 export function HeroWeatherIcon({ kind }: { kind: WeatherIconKind }) {
   if (kind === 'sunny') {
     return (
@@ -25,6 +37,107 @@ export function HeroWeatherIcon({ kind }: { kind: WeatherIconKind }) {
     );
   }
 
+  if (kind === 'snow') {
+    return (
+      <svg width="52" height="46" viewBox="0 0 64 56" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="heroSnowCloud" x1="12" y1="8" x2="48" y2="38" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#FFFFFF" />
+            <stop offset="0.6" stopColor="#E1EFFB" />
+            <stop offset="1" stopColor="#B8D4EE" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 35H46C51.5228 35 56 30.5228 56 25C56 19.869 52.1355 15.6412 47.166 15.0685C45.5245 8.7082 39.7518 4 32.875 4C24.7308 4 18.125 10.6058 18.125 18.75C18.125 19.1187 18.1386 19.4841 18.1652 19.8458C13.5673 20.4911 10 24.4325 10 29.2C10 32.4033 12.5967 35 15.8 35H18Z"
+          fill="url(#heroSnowCloud)"
+          stroke="#B5CEE8"
+          strokeWidth="1"
+        />
+        <Snowflake cx={21} cy={43} r={4.2} color="#0284C7" />
+        <Snowflake cx={33} cy={47} r={4.6} color="#0EA5E9" />
+        <Snowflake cx={45} cy={42} r={4.0} color="#0284C7" />
+      </svg>
+    );
+  }
+
+  if (kind === 'sleet') {
+    return (
+      <svg width="52" height="46" viewBox="0 0 64 56" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="heroSleetCloud" x1="12" y1="8" x2="48" y2="38" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#FFFFFF" />
+            <stop offset="0.6" stopColor="#DCE8F5" />
+            <stop offset="1" stopColor="#AEC7E8" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 35H46C51.5228 35 56 30.5228 56 25C56 19.869 52.1355 15.6412 47.166 15.0685C45.5245 8.7082 39.7518 4 32.875 4C24.7308 4 18.125 10.6058 18.125 18.75C18.125 19.1187 18.1386 19.4841 18.1652 19.8458C13.5673 20.4911 10 24.4325 10 29.2C10 32.4033 12.5967 35 15.8 35H18Z"
+          fill="url(#heroSleetCloud)"
+          stroke="#B5CCE6"
+          strokeWidth="1"
+        />
+        <path d="M22 39L19.8 45.8C19.4 46.8 20.2 48 21.3 48C22.4 48 23.1 46.8 22.8 45.8L22 39Z" fill="#2563EB" />
+        <Snowflake cx={33} cy={45} r={4.2} color="#0284C7" />
+        <path d="M44 39L41.8 45.8C41.4 46.8 42.2 48 43.3 48C44.4 48 45.1 46.8 44.8 45.8L44 39Z" fill="#3B82F6" />
+      </svg>
+    );
+  }
+
+  if (kind === 'thunder') {
+    return (
+      <svg width="52" height="46" viewBox="0 0 64 56" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="heroThunderCloud" x1="12" y1="8" x2="48" y2="38" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#EEF4FA" />
+            <stop offset="0.55" stopColor="#C4D5E8" />
+            <stop offset="1" stopColor="#8FA9C7" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 35H46C51.5228 35 56 30.5228 56 25C56 19.869 52.1355 15.6412 47.166 15.0685C45.5245 8.7082 39.7518 4 32.875 4C24.7308 4 18.125 10.6058 18.125 18.75C18.125 19.1187 18.1386 19.4841 18.1652 19.8458C13.5673 20.4911 10 24.4325 10 29.2C10 32.4033 12.5967 35 15.8 35H18Z"
+          fill="url(#heroThunderCloud)"
+          stroke="#95B0CF"
+          strokeWidth="1"
+        />
+        <path
+          d="M34.5 32L27.5 43H33L30.5 52.5L40.5 40H34.8L37.5 32H34.5Z"
+          fill="#F59E0B"
+          stroke="#D97706"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
+        />
+        <path d="M21 39L19 45C18.7 45.9 19.3 46.8 20.2 46.8C21.1 46.8 21.7 45.9 21.4 45L21 39Z" fill="#2563EB" />
+        <path d="M46 39L44 45C43.7 45.9 44.3 46.8 45.2 46.8C46.1 46.8 46.7 45.9 46.4 45L46 39Z" fill="#2563EB" />
+      </svg>
+    );
+  }
+
+  if (kind === 'heavy-rain') {
+    return (
+      <svg width="52" height="46" viewBox="0 0 64 56" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="heroHeavyRainCloud" x1="12" y1="8" x2="48" y2="38" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#F2F6FC" />
+            <stop offset="0.55" stopColor="#C8DBEE" />
+            <stop offset="1" stopColor="#93B2D6" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 35H46C51.5228 35 56 30.5228 56 25C56 19.869 52.1355 15.6412 47.166 15.0685C45.5245 8.7082 39.7518 4 32.875 4C24.7308 4 18.125 10.6058 18.125 18.75C18.125 19.1187 18.1386 19.4841 18.1652 19.8458C13.5673 20.4911 10 24.4325 10 29.2C10 32.4033 12.5967 35 15.8 35H18Z"
+          fill="url(#heroHeavyRainCloud)"
+          stroke="#9BB8DA"
+          strokeWidth="1"
+        />
+        <g strokeLinecap="round" strokeWidth="2.4">
+          <line x1="21" y1="39" x2="17" y2="49" stroke="#1D4ED8" />
+          <line x1="30" y1="39" x2="26" y2="51" stroke="#2563EB" />
+          <line x1="39" y1="39" x2="35" y2="49" stroke="#1D4ED8" />
+          <line x1="47" y1="39" x2="43" y2="50" stroke="#3B82F6" />
+        </g>
+      </svg>
+    );
+  }
+
   if (kind === 'rain') {
     return (
       <svg width="52" height="46" viewBox="0 0 64 56" fill="none" aria-hidden="true">
@@ -44,6 +157,31 @@ export function HeroWeatherIcon({ kind }: { kind: WeatherIconKind }) {
         <path d="M23 41L20.5 48.5C20.1 49.6 20.9 50.8 22 50.8C23.1 50.8 23.9 49.6 23.5 48.5L23 41Z" fill="#2563EB" />
         <path d="M35 42L32.5 49.5C32.1 50.6 32.9 51.8 34 51.8C35.1 51.8 35.9 50.6 35.5 49.5L35 42Z" fill="#3B82F6" />
         <path d="M45 40L43 46.2C42.7 47.1 43.3 48 44.2 48C45.1 48 45.7 47.1 45.4 46.2L45 40Z" fill="#2563EB" />
+      </svg>
+    );
+  }
+
+  if (kind === 'fog') {
+    return (
+      <svg width="52" height="46" viewBox="0 0 64 56" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="heroFogCloud" x1="12" y1="8" x2="48" y2="34" gradientUnits="userSpaceOnUse">
+            <stop stopColor="#FFFFFF" />
+            <stop offset="0.65" stopColor="#E4EDF5" />
+            <stop offset="1" stopColor="#C4D4E4" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M18 33H46C51.2 33 55.5 28.8 55.5 23.6C55.5 18.8 51.9 14.8 47.2 14.3C45.6 8.3 40.1 4 33.5 4C25.8 4 19.5 10.2 19.5 17.9C19.5 18.2 19.5 18.6 19.5 18.9C15.1 19.5 11.7 23.2 11.7 27.7C11.7 30.6 14.1 33 17 33H18Z"
+          fill="url(#heroFogCloud)"
+          stroke="#C2D2E2"
+          strokeWidth="1"
+        />
+        <g strokeLinecap="round" strokeWidth="2.6">
+          <line x1="14" y1="39.5" x2="50" y2="39.5" stroke="#94A3B8" />
+          <line x1="19" y1="45" x2="53" y2="45" stroke="#B0BEC5" />
+          <line x1="16" y1="50.5" x2="45" y2="50.5" stroke="#94A3B8" />
+        </g>
       </svg>
     );
   }
@@ -134,6 +272,85 @@ export function MiniWeatherIcon({ kind }: { kind: WeatherIconKind }) {
     );
   }
 
+  if (kind === 'snow') {
+    return (
+      <svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+        <path
+          d="M8 15H20C22.2 15 24 13.2 24 11C24 8.9 22.4 7.2 20.4 7C19.7 4.4 17.3 2.5 14.5 2.5C11.2 2.5 8.5 5.2 8.5 8.5C6.5 8.8 5 10.5 5 12.5C5 13.9 6.1 15 7.5 15H8Z"
+          fill="#E5F1FC"
+          stroke="#9AC0E4"
+          strokeWidth="0.8"
+        />
+        <g stroke="#0284C7" strokeWidth="1.2" strokeLinecap="round">
+          <line x1="14" y1="17.2" x2="14" y2="22.8" />
+          <line x1="11.2" y1="20" x2="16.8" y2="20" />
+          <line x1="12" y1="18" x2="16" y2="22" />
+          <line x1="16" y1="18" x2="12" y2="22" />
+        </g>
+        <circle cx="8.8" cy="19.5" r="1.2" fill="#38BDF8" />
+        <circle cx="19.5" cy="19.2" r="1.2" fill="#38BDF8" />
+      </svg>
+    );
+  }
+
+  if (kind === 'sleet') {
+    return (
+      <svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+        <path
+          d="M8 15H20C22.2 15 24 13.2 24 11C24 8.9 22.4 7.2 20.4 7C19.7 4.4 17.3 2.5 14.5 2.5C11.2 2.5 8.5 5.2 8.5 8.5C6.5 8.8 5 10.5 5 12.5C5 13.9 6.1 15 7.5 15H8Z"
+          fill="#DCE8F5"
+          stroke="#9BBCE0"
+          strokeWidth="0.8"
+        />
+        <path
+          d="M11 16.5L9.8 20.5C9.5 21.2 10 22 10.8 22C11.5 22 12 21.2 11.7 20.5L11 16.5Z"
+          fill="#2563EB"
+        />
+        <g stroke="#0284C7" strokeWidth="1.2" strokeLinecap="round">
+          <line x1="17.5" y1="17.2" x2="17.5" y2="22.2" />
+          <line x1="15" y1="19.7" x2="20" y2="19.7" />
+          <line x1="15.8" y1="18" x2="19.2" y2="21.4" />
+          <line x1="19.2" y1="18" x2="15.8" y2="21.4" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (kind === 'thunder') {
+    return (
+      <svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+        <path
+          d="M8 15H20C22.2 15 24 13.2 24 11C24 8.9 22.4 7.2 20.4 7C19.7 4.4 17.3 2.5 14.5 2.5C11.2 2.5 8.5 5.2 8.5 8.5C6.5 8.8 5 10.5 5 12.5C5 13.9 6.1 15 7.5 15H8Z"
+          fill="#CBD9EA"
+          stroke="#86A4C8"
+          strokeWidth="0.8"
+        />
+        <path
+          d="M15 13.5L11.5 18.8H14.2L13 23.2L18 17.2H15.2L16.5 13.5H15Z"
+          fill="#F59E0B"
+        />
+      </svg>
+    );
+  }
+
+  if (kind === 'heavy-rain') {
+    return (
+      <svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+        <path
+          d="M8 15H20C22.2 15 24 13.2 24 11C24 8.9 22.4 7.2 20.4 7C19.7 4.4 17.3 2.5 14.5 2.5C11.2 2.5 8.5 5.2 8.5 8.5C6.5 8.8 5 10.5 5 12.5C5 13.9 6.1 15 7.5 15H8Z"
+          fill="#CEDFF2"
+          stroke="#89AEDA"
+          strokeWidth="0.8"
+        />
+        <g stroke="#1D4ED8" strokeWidth="1.5" strokeLinecap="round">
+          <line x1="10.5" y1="17" x2="8.8" y2="21.8" />
+          <line x1="15" y1="17" x2="13.3" y2="22.4" />
+          <line x1="19.5" y1="17" x2="17.8" y2="21.8" />
+        </g>
+      </svg>
+    );
+  }
+
   if (kind === 'rain') {
     return (
       <svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
@@ -147,6 +364,23 @@ export function MiniWeatherIcon({ kind }: { kind: WeatherIconKind }) {
           d="M15 17L13.5 21.5C13.2 22.2 13.7 23 14.5 23C15.3 23 15.8 22.2 15.5 21.5L15 17Z"
           fill="#2563EB"
         />
+      </svg>
+    );
+  }
+
+  if (kind === 'fog') {
+    return (
+      <svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+        <path
+          d="M8 14.5H20C22 14.5 23.6 12.9 23.6 10.9C23.6 9 22.2 7.4 20.3 7.2C19.6 4.8 17.4 3 14.8 3C11.7 3 9.2 5.5 9.2 8.6C7.3 8.9 5.8 10.5 5.8 12.4C5.8 13.6 6.8 14.5 8 14.5Z"
+          fill="#E5EEF6"
+          stroke="#B5C8DC"
+          strokeWidth="0.8"
+        />
+        <g stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round">
+          <line x1="6.5" y1="18" x2="21.5" y2="18" />
+          <line x1="8.5" y1="21.2" x2="19.5" y2="21.2" />
+        </g>
       </svg>
     );
   }
