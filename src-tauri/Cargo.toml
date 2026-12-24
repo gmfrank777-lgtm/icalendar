@@ -2,7 +2,10 @@
 name = "icalendar"
 version = "1.0.2"
 description = "icalendar — 轻量桌面个人日历 · 天气 · 每日备忘 · 闹钟提醒"
-authors = ["icalendar"]
+authors = ["Frank King"]
+license = "Apache-2.0"
+repository = "https://github.com/gmfrank777-lgtm/icalendar"
+homepage = "https://github.com/gmfrank777-lgtm/icalendar"
 edition = "2021"
 
 [lib]

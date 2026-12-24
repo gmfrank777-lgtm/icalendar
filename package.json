@@ -1,6 +1,9 @@
 {
   "name": "icalendar",
   "description": "icalendar — 轻量桌面个人日历 · 天气 · 每日备忘 · 闹钟提醒",
+  "author": "Frank King",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/gmfrank777-lgtm/icalendar#readme",
   "repository": {
     "type": "git",
     "url": "https://github.com/gmfrank777-lgtm/icalendar.git"

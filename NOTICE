@@ -1,0 +1,13 @@
+icalendar
+Copyright 2026 Frank King
+
+This product is licensed under the Apache License, Version 2.0.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+This product includes third-party open-source dependencies as declared in
+package.json and src-tauri/Cargo.toml, including:
+- Tauri (Apache-2.0 / MIT)
+- React, Vite, Tailwind CSS, Lucide Icons, lunar-typescript (MIT)
+- Statutory holiday data synchronized from NateScarlet/holiday-cn (MIT)

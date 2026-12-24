@@ -109,3 +109,20 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 - `PORT`：Node.js 本地预览服务端口，默认为 `3000`。
 - `DESKTOP_DATA_DIR`：Node.js 本地状态文件 `state.json` 保存目录，默认为 `./data`。
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Authors / Committers**: Frank King ([@gmfrank777-lgtm](https://github.com/gmfrank777-lgtm))
+- **Reviewers**: Frank King ([@gmfrank777-lgtm](https://github.com/gmfrank777-lgtm))
+- **Approvers**: Frank King ([@gmfrank777-lgtm](https://github.com/gmfrank777-lgtm))
+- **Privacy policy**: This program will not transfer any personal user data to other networked systems unless specifically requested by the user or the person installing or operating it. All notes, reminders, and preferences are stored locally; optional weather, holiday, network city detection, and update check requests only query documented public endpoints.
+
+完整的代码签名政策、团队权限说明、隐私政策与第三方服务列表见 [Code signing policy](./docs/CODE_SIGNING_POLICY.md)。
+
+## 开源协议（License）
+
+本项目采用与 [l0ng-ai/openidea](https://github.com/l0ng-ai/openidea) 相同的 **Apache License 2.0** 开源协议，详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。
+
+Copyright © 2026 Frank King.

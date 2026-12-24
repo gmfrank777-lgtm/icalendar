@@ -93,6 +93,15 @@ jobs:
               ...(previous ? { previous_tag_name: previous.tag_name } : {}),
             });
 
+            const policyFooter = [
+              '',
+              '---',
+              '### Code signing policy',
+              '',
+              'Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).',
+              `See [Code signing policy](https://github.com/${owner}/${repo}/blob/main/docs/CODE_SIGNING_POLICY.md) for team roles, build provenance, and privacy details.`,
+            ].join('\n');
+
             const { data } = await github.rest.repos.createRelease({
               owner,
               repo,
@@ -100,7 +109,7 @@ jobs:
               name: `icalendar ${tag}`,
               draft: true,
               prerelease: tag.includes('-'),
-              body: notes.body,
+              body: `${(notes.body || '').trim()}${policyFooter}`,
             });
             core.info(`Created draft release ${data.id} for ${tag}`);
             core.setOutput('id', String(data.id));
@@ -110,6 +119,7 @@ jobs:
     needs: create-release
     permissions:
       contents: write
+      actions: read
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -137,17 +147,70 @@ jobs:
           npm test
           cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build Tauri Windows installers (NSIS & MSI)
+      - name: Build Tauri Windows installers (NSIS & MSI, unsigned fallback)
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID == '' }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build
 
-      - name: Collect installers, updater signatures, and SHA256SUMS.txt
+      - name: Build raw Windows binary for SignPath Authenticode signing
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        run: npx tauri build --no-bundle
+
+      - name: Upload unsigned Windows binary for SignPath
+        id: upload-unsigned-app
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-app-${{ needs.create-release.outputs.tag }}
+          path: src-tauri/target/release/icalendar.exe
+          if-no-files-found: error
+
+      - name: Sign Windows binary with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'icalendar' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_ARTIFACT_CONFIG_SLUG || '' }}
+          github-artifact-id: ${{ steps.upload-unsigned-app.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-app
+
+      - name: Replace binary with SignPath-signed executable and verify signature
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
         shell: pwsh
         run: |
-          $outDir = "release-assets"
-          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          Get-ChildItem -Path "signed-app" -Filter "*.zip" -ErrorAction SilentlyContinue | ForEach-Object {
+            Expand-Archive -Path $_.FullName -DestinationPath "signed-app" -Force
+          }
+          $signedExe = Get-ChildItem -Path "signed-app" -Recurse -Filter "icalendar.exe" | Select-Object -First 1
+          if (-not $signedExe) {
+            Write-Error "Signed icalendar.exe was not found in signed-app/."
+            exit 1
+          }
+          $sig = Get-AuthenticodeSignature -FilePath $signedExe.FullName
+          if ($sig.Status -ne "Valid") {
+            Write-Error "Signed icalendar.exe Authenticode verification failed: $($sig.Status) ($($sig.StatusMessage))"
+            exit 1
+          }
+          Copy-Item -Path $signedExe.FullName -Destination "src-tauri/target/release/icalendar.exe" -Force
+          Write-Host "Verified & replaced signed binary: $($signedExe.FullName) (Signer: $($sig.SignerCertificate.Subject))"
+
+      - name: Bundle NSIS & MSI installers from signed binary
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        run: npx tauri bundle --no-binary-patching --no-sign
+
+      - name: Stage unsigned installers for SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        shell: pwsh
+        run: |
+          $stageDir = "unsigned-installers"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
           $files = @(
             Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
             Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
@@ -156,19 +219,102 @@ jobs:
             Write-Error "No Windows installer artifacts (.exe / .msi) were produced."
             exit 1
           }
-          $checksumLines = @()
           foreach ($f in $files) {
-            Copy-Item -Path $f.FullName -Destination $outDir
-            $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            $checksumLines += "$hash  $($f.Name)"
-            Write-Host "Collected: $($f.Name) ($hash)"
+            Copy-Item -Path $f.FullName -Destination $stageDir
+            Write-Host "Staged installer for signing: $($f.Name)"
+          }
 
-            $sigPath = "$($f.FullName).sig"
-            if (Test-Path $sigPath) {
-              Copy-Item -Path $sigPath -Destination $outDir
-              Write-Host "Collected signature: $($f.Name).sig"
+      - name: Upload unsigned installers for SignPath
+        id: upload-unsigned-installers
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installers-${{ needs.create-release.outputs.tag }}
+          path: unsigned-installers
+          if-no-files-found: error
+
+      - name: Sign Windows installers with SignPath
+        if: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'icalendar' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIG_SLUG || '' }}
+          github-artifact-id: ${{ steps.upload-unsigned-installers.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-installers
+
+      - name: Collect installers, updater signatures, and SHA256SUMS.txt
+        shell: pwsh
+        env:
+          SIGNPATH_ENABLED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+          RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $outDir = "release-assets"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $version = $env:RELEASE_TAG -replace '^v', ''
+
+          if ($env:SIGNPATH_ENABLED -eq "true") {
+            Get-ChildItem -Path "signed-installers" -Filter "*.zip" -ErrorAction SilentlyContinue | ForEach-Object {
+              Expand-Archive -Path $_.FullName -DestinationPath "signed-installers" -Force
+            }
+            $files = @(
+              Get-ChildItem -Path "signed-installers" -Recurse -Filter "*.exe" -ErrorAction SilentlyContinue
+              Get-ChildItem -Path "signed-installers" -Recurse -Filter "*.msi" -ErrorAction SilentlyContinue
+            )
+            if ($files.Count -eq 0) {
+              Write-Error "No signed Windows installer artifacts (.exe / .msi) were found in signed-installers/."
+              exit 1
+            }
+            $checksumLines = @()
+            foreach ($f in $files) {
+              $sig = Get-AuthenticodeSignature -FilePath $f.FullName
+              if ($sig.Status -ne "Valid") {
+                Write-Error "Authenticode verification failed for $($f.Name): $($sig.Status) ($($sig.StatusMessage))"
+                exit 1
+              }
+              $dest = Join-Path $outDir $f.Name
+              Copy-Item -Path $f.FullName -Destination $dest -Force
+              $hash = (Get-FileHash -Path $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+              $checksumLines += "$hash  $($f.Name)"
+              Write-Host "Collected Authenticode-signed installer: $($f.Name) ($hash) [Signer: $($sig.SignerCertificate.Subject)]"
+
+              # Generate Tauri updater .sig AFTER Authenticode signing so updater verification matches final bytes
+              & npx tauri signer sign --app-version $version $dest
+              if ($LASTEXITCODE -ne 0) {
+                Write-Error "Failed to generate Tauri updater signature for $($f.Name)."
+                exit 1
+              }
+            }
+          } else {
+            $files = @(
+              Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+              Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+            )
+            if ($files.Count -eq 0) {
+              Write-Error "No Windows installer artifacts (.exe / .msi) were produced."
+              exit 1
+            }
+            $checksumLines = @()
+            foreach ($f in $files) {
+              Copy-Item -Path $f.FullName -Destination $outDir
+              $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              $checksumLines += "$hash  $($f.Name)"
+              Write-Host "Collected: $($f.Name) ($hash)"
+
+              $sigPath = "$($f.FullName).sig"
+              if (Test-Path $sigPath) {
+                Copy-Item -Path $sigPath -Destination $outDir
+                Write-Host "Collected signature: $($f.Name).sig"
+              }
             }
           }
+
           $sigFiles = @(Get-ChildItem -Path $outDir -Filter "*.sig" -ErrorAction SilentlyContinue)
           if ($sigFiles.Count -eq 0) {
             Write-Error "No Tauri updater signature (.sig) artifacts were generated. Verify TAURI_SIGNING_PRIVATE_KEY is configured."
