@@ -138,9 +138,12 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri Windows installers (NSIS & MSI)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri:build
 
-      - name: Collect installers and generate SHA256SUMS.txt
+      - name: Collect installers, updater signatures, and SHA256SUMS.txt
         shell: pwsh
         run: |
           $outDir = "release-assets"
@@ -159,6 +162,17 @@ jobs:
             $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             $checksumLines += "$hash  $($f.Name)"
             Write-Host "Collected: $($f.Name) ($hash)"
+
+            $sigPath = "$($f.FullName).sig"
+            if (Test-Path $sigPath) {
+              Copy-Item -Path $sigPath -Destination $outDir
+              Write-Host "Collected signature: $($f.Name).sig"
+            }
+          }
+          $sigFiles = @(Get-ChildItem -Path $outDir -Filter "*.sig" -ErrorAction SilentlyContinue)
+          if ($sigFiles.Count -eq 0) {
+            Write-Error "No Tauri updater signature (.sig) artifacts were generated. Verify TAURI_SIGNING_PRIVATE_KEY is configured."
+            exit 1
           }
           [System.IO.File]::WriteAllText(
             (Join-Path (Resolve-Path $outDir) "SHA256SUMS.txt"),
@@ -166,17 +180,67 @@ jobs:
             [System.Text.UTF8Encoding]::new($false)
           )
 
-      - name: Upload Windows installers to draft release
+      - name: Generate updater latest.json & upload Windows assets to draft release
         uses: actions/github-script@v7
         env:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
         with:
           script: |
             const fs = require('fs');
             const path = require('path');
             const { owner, repo } = context.repo;
             const release_id = Number(process.env.RELEASE_ID);
+            const tag = process.env.RELEASE_TAG;
+            const version = tag.replace(/^v/, '');
             const dir = 'release-assets';
+
+            const { data: releaseData } = await github.rest.repos.getRelease({
+              owner,
+              repo,
+              release_id,
+            });
+
+            const collectedNames = fs.readdirSync(dir).sort();
+            const nsisExe = collectedNames.find((n) => n.endsWith('.exe'));
+            const msiFile = collectedNames.find((n) => n.endsWith('.msi'));
+            const platforms = {};
+
+            const buildDownloadUrl = (fileName) =>
+              `https://github.com/${owner}/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(fileName)}`;
+
+            if (nsisExe && collectedNames.includes(`${nsisExe}.sig`)) {
+              const signature = fs.readFileSync(path.join(dir, `${nsisExe}.sig`), 'utf8').trim();
+              const entry = { signature, url: buildDownloadUrl(nsisExe) };
+              platforms['windows-x86_64'] = entry;
+              platforms['windows-x86_64-nsis'] = entry;
+            }
+            if (msiFile && collectedNames.includes(`${msiFile}.sig`)) {
+              const signature = fs.readFileSync(path.join(dir, `${msiFile}.sig`), 'utf8').trim();
+              const entry = { signature, url: buildDownloadUrl(msiFile) };
+              platforms['windows-x86_64-msi'] = entry;
+              if (!platforms['windows-x86_64']) {
+                platforms['windows-x86_64'] = entry;
+              }
+            }
+
+            if (Object.keys(platforms).length === 0) {
+              core.setFailed('Could not build latest.json: no signed Windows updater artifact found.');
+              return;
+            }
+
+            const manifest = {
+              version,
+              notes: (releaseData.body || '').trim(),
+              pub_date: new Date().toISOString(),
+              platforms,
+            };
+            fs.writeFileSync(
+              path.join(dir, 'latest.json'),
+              `${JSON.stringify(manifest, null, 2)}\n`,
+              'utf8'
+            );
+            core.info(`Generated latest.json for v${version} (${Object.keys(platforms).join(', ')})`);
 
             const existingAssets = await github.paginate(github.rest.repos.listReleaseAssets, {
               owner,
@@ -194,7 +258,11 @@ jobs:
               }
               const fullPath = path.join(dir, name);
               const data = fs.readFileSync(fullPath);
-              const contentType = name.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream';
+              const contentType = name.endsWith('.json')
+                ? 'application/json; charset=utf-8'
+                : name.endsWith('.txt') || name.endsWith('.sig')
+                ? 'text/plain; charset=utf-8'
+                : 'application/octet-stream';
               await github.rest.repos.uploadReleaseAsset({
                 owner,
                 repo,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   AlarmClock,
   CloudSun,
@@ -11,6 +11,7 @@ import { CalendarPanel } from './components/CalendarPanel';
 import { NotepadPanel } from './components/NotepadPanel';
 import { ReminderPanel } from './components/ReminderPanel';
 import { SettingsDrawer, type SettingsSubTab } from './components/SettingsDrawer';
+import { UpdateBanner } from './components/UpdateBanner';
 import { WeatherPanel } from './components/WeatherPanel';
 import {
   ALL_CITIES,
@@ -20,7 +21,9 @@ import {
   type LiveWeatherData,
 } from './data/chinaCities';
 import {
+  checkDesktopUpdate,
   clearDesktopAlarmAlert,
+  getBuildAppVersion,
   getDesktopActivitySnapshot,
   getDesktopAutoStart,
   hideDesktopWindow,
@@ -28,6 +31,9 @@ import {
   listenAutoHideChanged,
   listenTrayAction,
   loadRemoteDesktopState,
+  openExternalUrl,
+  prepareForDesktopUpdate,
+  relaunchDesktopApp,
   resetDesktopTrayIcon,
   resetDesktopWaterTimer,
   resetDesktopWorkStreak,
@@ -44,7 +50,25 @@ import {
   triggerDesktopAlarmAlert,
   updateDesktopTrayTooltip,
   type ActivitySnapshot,
+  type DesktopUpdateHandle,
 } from './utils/desktopBridge';
+import {
+  APP_RELEASES_URL,
+  AUTO_UPDATE_POLL_INTERVAL_MS,
+  AUTO_UPDATE_STARTUP_DELAY_MS,
+  UPDATE_CHECK_TIMEOUT_MS,
+  UPDATE_DOWNLOAD_TIMEOUT_MS,
+  buildReleaseTagUrl,
+  checkWebLatestRelease,
+  createInitialUpdateState,
+  formatUpdateErrorMessage,
+  isNewerVersion,
+  normalizeVersionTag,
+  reduceUpdateState,
+  shouldShowUpdateBanner,
+  summarizeReleaseNotes,
+  type UpdateReleaseInfo,
+} from './utils/updateService';
 import {
   applyThemeToDocument,
   mergeGeneralSettings,
@@ -228,6 +252,14 @@ export default function App() {
     useState<SettingsSubTab>('general');
   const [activity, setActivity] = useState<ActivitySnapshot | null>(null);
   const [activeNudge, setActiveNudge] = useState<SmartNudge | null>(null);
+  const [updateState, dispatchUpdate] = useReducer(
+    reduceUpdateState,
+    undefined,
+    createInitialUpdateState
+  );
+
+  const pendingUpdateHandleRef = useRef<DesktopUpdateHandle | null>(null);
+  const updateBusyRef = useRef<boolean>(false);
 
   const locateAbortRef = useRef<AbortController | null>(null);
   const userManuallySelectedRef = useRef<boolean>(false);
@@ -799,6 +831,260 @@ export default function App() {
     setGeneralSettings((prev) => mergeGeneralSettings({ ...prev, ...patch }));
   };
 
+  const closePendingUpdateHandle = useCallback(() => {
+    const prev = pendingUpdateHandleRef.current;
+    pendingUpdateHandleRef.current = null;
+    if (prev) {
+      void prev.close().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      closePendingUpdateHandle();
+    };
+  }, [closePendingUpdateHandle]);
+
+  const installDesktopUpdateHandle = useCallback(
+    async (
+      handle: DesktopUpdateHandle,
+      release: UpdateReleaseInfo,
+      fromBanner: boolean
+    ) => {
+      if (updateBusyRef.current) return;
+      updateBusyRef.current = true;
+      dispatchUpdate({ type: 'DOWNLOAD_START', release });
+
+      let downloadedBytes = 0;
+      let totalBytes: number | null = null;
+      try {
+        await handle.download((ev) => {
+          if (ev.event === 'started') {
+            totalBytes =
+              typeof ev.contentLength === 'number' && ev.contentLength > 0
+                ? ev.contentLength
+                : null;
+            downloadedBytes = 0;
+            dispatchUpdate({
+              type: 'DOWNLOAD_PROGRESS',
+              downloadedBytes: 0,
+              totalBytes,
+            });
+          } else if (ev.event === 'progress') {
+            downloadedBytes += ev.chunkLength ?? 0;
+            dispatchUpdate({
+              type: 'DOWNLOAD_PROGRESS',
+              downloadedBytes,
+              totalBytes,
+            });
+          } else if (ev.event === 'finished') {
+            dispatchUpdate({
+              type: 'DOWNLOAD_PROGRESS',
+              downloadedBytes: totalBytes ?? downloadedBytes,
+              totalBytes,
+            });
+          }
+        }, UPDATE_DOWNLOAD_TIMEOUT_MS);
+
+        dispatchUpdate({ type: 'INSTALL_START' });
+        await prepareForDesktopUpdate(true);
+        await handle.install();
+        await relaunchDesktopApp();
+      } catch (err) {
+        await prepareForDesktopUpdate(false);
+        dispatchUpdate({
+          type: 'FAILED',
+          message: formatUpdateErrorMessage(err),
+          checkedAt: Date.now(),
+          showInBanner: fromBanner,
+        });
+      } finally {
+        updateBusyRef.current = false;
+      }
+    },
+    []
+  );
+
+  const runUpdateCheck = useCallback(
+    async (
+      trigger: 'auto' | 'manual',
+      autoInstallOnManual: boolean,
+      showErrorInBanner = false
+    ) => {
+      if (updateBusyRef.current) return;
+
+      if (!inTauri) {
+        if (trigger === 'auto') return;
+        updateBusyRef.current = true;
+        dispatchUpdate({ type: 'CHECK_START', trigger: 'manual' });
+        try {
+          const result = await checkWebLatestRelease(getBuildAppVersion(), {
+            timeoutMs: UPDATE_CHECK_TIMEOUT_MS,
+          });
+          if (result.status === 'available') {
+            dispatchUpdate({
+              type: 'CHECK_AVAILABLE',
+              release: result.release,
+              checkedAt: Date.now(),
+              webPreview: true,
+            });
+          } else {
+            dispatchUpdate({
+              type: 'CHECK_UP_TO_DATE',
+              checkedAt: Date.now(),
+              webPreview: true,
+            });
+          }
+        } catch (err) {
+          dispatchUpdate({
+            type: 'FAILED',
+            message: formatUpdateErrorMessage(err),
+            checkedAt: Date.now(),
+            showInBanner: false,
+          });
+        } finally {
+          updateBusyRef.current = false;
+        }
+        return;
+      }
+
+      updateBusyRef.current = true;
+      dispatchUpdate({ type: 'CHECK_START', trigger });
+
+      let readyToInstall: {
+        handle: DesktopUpdateHandle;
+        release: UpdateReleaseInfo;
+      } | null = null;
+
+      try {
+        const handle = await checkDesktopUpdate(UPDATE_CHECK_TIMEOUT_MS);
+        closePendingUpdateHandle();
+
+        if (!handle || !isNewerVersion(handle.version, handle.currentVersion)) {
+          if (handle) {
+            void handle.close().catch(() => {});
+          }
+          dispatchUpdate({ type: 'CHECK_UP_TO_DATE', checkedAt: Date.now() });
+          return;
+        }
+
+        const version = normalizeVersionTag(handle.version);
+        const release: UpdateReleaseInfo = {
+          version,
+          currentVersion: normalizeVersionTag(handle.currentVersion),
+          notes: summarizeReleaseNotes(handle.notes),
+          pubDate: handle.pubDate,
+          releaseUrl: buildReleaseTagUrl(version),
+          source: 'tauri-updater',
+        };
+        pendingUpdateHandleRef.current = handle;
+
+        if (trigger === 'manual' && autoInstallOnManual) {
+          readyToInstall = { handle, release };
+        } else {
+          dispatchUpdate({
+            type: 'CHECK_AVAILABLE',
+            release,
+            checkedAt: Date.now(),
+          });
+        }
+      } catch (err) {
+        if (trigger === 'auto') {
+          dispatchUpdate({ type: 'AUTO_CHECK_FAILED', checkedAt: Date.now() });
+        } else {
+          dispatchUpdate({
+            type: 'FAILED',
+            message: formatUpdateErrorMessage(err),
+            checkedAt: Date.now(),
+            showInBanner: showErrorInBanner,
+          });
+        }
+      } finally {
+        updateBusyRef.current = false;
+      }
+
+      if (readyToInstall) {
+        await installDesktopUpdateHandle(
+          readyToInstall.handle,
+          readyToInstall.release,
+          showErrorInBanner
+        );
+      }
+    },
+    [closePendingUpdateHandle, inTauri, installDesktopUpdateHandle]
+  );
+
+  // Automatic background update check on desktop: 10s after launch + every 12 hours
+  useEffect(() => {
+    if (!inTauri || !generalSettings.autoCheckUpdates) return;
+    const startupTimer = window.setTimeout(() => {
+      void runUpdateCheck('auto', false);
+    }, AUTO_UPDATE_STARTUP_DELAY_MS);
+    const pollTimer = window.setInterval(() => {
+      void runUpdateCheck('auto', false);
+    }, AUTO_UPDATE_POLL_INTERVAL_MS);
+    return () => {
+      window.clearTimeout(startupTimer);
+      window.clearInterval(pollTimer);
+    };
+  }, [generalSettings.autoCheckUpdates, inTauri, runUpdateCheck]);
+
+  const handleManualCheckUpdates = useCallback(() => {
+    void runUpdateCheck('manual', true);
+  }, [runUpdateCheck]);
+
+  const handleInstallAvailableUpdate = useCallback(
+    (fromBanner: boolean) => {
+      const handle = pendingUpdateHandleRef.current;
+      if (inTauri && handle && updateState.release && updateState.phase !== 'error') {
+        void installDesktopUpdateHandle(handle, updateState.release, fromBanner);
+        return;
+      }
+      if (inTauri) {
+        void runUpdateCheck('manual', true, fromBanner);
+        return;
+      }
+      void openExternalUrl(updateState.release?.releaseUrl ?? APP_RELEASES_URL);
+    },
+    [
+      inTauri,
+      installDesktopUpdateHandle,
+      runUpdateCheck,
+      updateState.phase,
+      updateState.release,
+    ]
+  );
+
+  const handleOpenReleasesPage = useCallback((url?: string) => {
+    void openExternalUrl(url ?? APP_RELEASES_URL);
+  }, []);
+
+  const handleSkipUpdateVersion = useCallback((version: string) => {
+    const normalized = normalizeVersionTag(version);
+    setGeneralSettings((prev) =>
+      mergeGeneralSettings({ ...prev, skippedUpdateVersion: normalized })
+    );
+    dispatchUpdate({ type: 'DISMISS_BANNER', version: normalized });
+  }, []);
+
+  const handleRemindUpdateLater = useCallback(() => {
+    dispatchUpdate({ type: 'DISMISS_BANNER' });
+  }, []);
+
+  const hasAvailableUpdateDot =
+    inTauri &&
+    updateState.phase === 'available' &&
+    updateState.release !== null &&
+    normalizeVersionTag(updateState.release.version) !==
+      normalizeVersionTag(generalSettings.skippedUpdateVersion ?? '');
+
+  const showMainUpdateBanner =
+    inTauri &&
+    !settingsOpen &&
+    ringingAlarms.length === 0 &&
+    !activeNudge &&
+    shouldShowUpdateBanner(updateState, generalSettings.skippedUpdateVersion);
+
   const handleToggleAutoStart = async (enabled: boolean): Promise<string | null> => {
     try {
       const actual = await setDesktopAutoStart(enabled);
@@ -1126,12 +1412,20 @@ export default function App() {
             <div className="flex items-center gap-0.5 pl-1 border-l border-light-outline-variant/40 shrink-0">
               <button
                 type="button"
-                onClick={() => handleOpenSettings('general')}
-                aria-label="设置"
-                title="设置"
-                className="w-6 h-6 inline-flex items-center justify-center rounded text-light-on-surface-variant hover:text-light-primary hover:bg-holiday-mint-tint transition-colors"
+                onClick={() =>
+                  handleOpenSettings(hasAvailableUpdateDot ? 'about' : 'general')
+                }
+                aria-label={hasAvailableUpdateDot ? '设置（发现新版本）' : '设置'}
+                title={hasAvailableUpdateDot ? '设置 · 发现新版本' : '设置'}
+                className="relative w-6 h-6 inline-flex items-center justify-center rounded text-light-on-surface-variant hover:text-light-primary hover:bg-holiday-mint-tint transition-colors"
               >
                 <Settings className="w-3.5 h-3.5" aria-hidden="true" />
+                {hasAvailableUpdateDot && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-light-primary"
+                  />
+                )}
               </button>
               {inTauri && (
                 <button
@@ -1202,6 +1496,17 @@ export default function App() {
           />
         )}
 
+        {/* Non-blocking Lightweight Update Banner (lower priority than settings/nudges/alarms) */}
+        {showMainUpdateBanner && (
+          <UpdateBanner
+            updateState={updateState}
+            onInstallNow={() => handleInstallAvailableUpdate(true)}
+            onRemindLater={handleRemindUpdateLater}
+            onSkipVersion={handleSkipUpdateVersion}
+            onOpenReleases={handleOpenReleasesPage}
+          />
+        )}
+
         {/* Settings Drawer (General / Theme / Reminders / About) */}
         {settingsOpen && (
           <SettingsDrawer
@@ -1216,6 +1521,10 @@ export default function App() {
             onUpdateAssistantSettings={handleUpdateAssistantSettings}
             activity={activity}
             onTriggerWeatherTest={handleTriggerWeatherTest}
+            updateState={updateState}
+            onCheckForUpdates={handleManualCheckUpdates}
+            onInstallAvailableUpdate={() => handleInstallAvailableUpdate(false)}
+            onOpenReleasesPage={handleOpenReleasesPage}
             onClose={() => setSettingsOpen(false)}
           />
         )}

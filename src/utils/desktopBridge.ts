@@ -32,6 +32,25 @@ export interface DesktopRuntimeInfo {
   dataDir?: string | null;
 }
 
+export interface DesktopUpdateProgress {
+  event: 'started' | 'progress' | 'finished';
+  contentLength?: number;
+  chunkLength?: number;
+}
+
+export interface DesktopUpdateHandle {
+  version: string;
+  currentVersion: string;
+  notes: string;
+  pubDate?: string;
+  download: (
+    onProgress: (event: DesktopUpdateProgress) => void,
+    timeoutMs?: number
+  ) => Promise<void>;
+  install: () => Promise<void>;
+  close: () => Promise<void>;
+}
+
 export const APP_REPO_URL = 'https://github.com/gmfrank777-lgtm/icalendar';
 
 export function getBuildAppVersion(): string {
@@ -203,7 +222,15 @@ export async function clearDesktopAlarmAlert(): Promise<void> {
 }
 
 export async function saveGeneralToDesktop(general: GeneralSettings): Promise<void> {
-  await mirrorStateToTauri({ general });
+  if (isTauriRuntime()) {
+    await mirrorStateToTauri({ general });
+    return;
+  }
+  await fetch('/api/state/general', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(general),
+  }).catch(() => {});
 }
 
 export async function saveAssistantToDesktop(assistant: AssistantSettings): Promise<void> {
@@ -387,6 +414,58 @@ export async function openExternalUrl(url: string): Promise<string | null> {
     window.open(url, '_blank', 'noopener,noreferrer');
   }
   return null;
+}
+
+export async function prepareForDesktopUpdate(active: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('prepare_for_app_update', { active });
+  } catch {
+    // ignore outside Tauri window
+  }
+}
+
+export async function checkDesktopUpdate(
+  timeoutMs?: number
+): Promise<DesktopUpdateHandle | null> {
+  if (!isTauriRuntime()) return null;
+  const { check } = await import('@tauri-apps/plugin-updater');
+  const update = await check(timeoutMs ? { timeout: timeoutMs } : undefined);
+  if (!update) return null;
+
+  return {
+    version: update.version,
+    currentVersion: update.currentVersion,
+    notes: update.body ?? '',
+    pubDate: update.date,
+    download: async (onProgress, downloadTimeoutMs) => {
+      await update.download(
+        (ev) => {
+          if (ev.event === 'Started') {
+            onProgress({ event: 'started', contentLength: ev.data.contentLength });
+          } else if (ev.event === 'Progress') {
+            onProgress({ event: 'progress', chunkLength: ev.data.chunkLength });
+          } else if (ev.event === 'Finished') {
+            onProgress({ event: 'finished' });
+          }
+        },
+        downloadTimeoutMs ? { timeout: downloadTimeoutMs } : undefined
+      );
+    },
+    install: async () => {
+      await update.install({ restartAfterInstall: true });
+    },
+    close: async () => {
+      await update.close();
+    },
+  };
+}
+
+export async function relaunchDesktopApp(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  const { relaunch } = await import('@tauri-apps/plugin-process');
+  await relaunch();
 }
 
 export async function listenTrayAction(

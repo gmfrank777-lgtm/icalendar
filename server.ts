@@ -125,6 +125,15 @@ async function startServer() {
     res.json({ notes: saved });
   });
 
+  app.put('/api/state/general', (req, res) => {
+    const saved = store.updateGeneral(req.body);
+    if (!saved) {
+      res.status(400).json({ error: '无效的通用设置数据' });
+      return;
+    }
+    res.json({ general: saved });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

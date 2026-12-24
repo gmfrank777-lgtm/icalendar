@@ -4,12 +4,14 @@ import {
   Check,
   Coffee,
   Copy,
+  Download,
   ExternalLink,
   FolderOpen,
   Info,
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   Settings,
   SlidersHorizontal,
   Sun,
@@ -34,6 +36,11 @@ import {
   type ActivitySnapshot,
   type DesktopRuntimeInfo,
 } from '../utils/desktopBridge';
+import {
+  APP_RELEASES_URL,
+  formatDownloadProgress,
+  type UpdateState,
+} from '../utils/updateService';
 
 export type SettingsSubTab = 'general' | 'theme' | 'reminders' | 'about';
 
@@ -70,6 +77,10 @@ interface SettingsDrawerProps {
   onUpdateAssistantSettings: (patch: Partial<AssistantSettings>) => void;
   activity: ActivitySnapshot | null;
   onTriggerWeatherTest: () => void;
+  updateState: UpdateState;
+  onCheckForUpdates: () => void;
+  onInstallAvailableUpdate: () => void;
+  onOpenReleasesPage: (url?: string) => void;
   onClose: () => void;
 }
 
@@ -118,6 +129,10 @@ export function SettingsDrawer({
   onUpdateAssistantSettings,
   activity,
   onTriggerWeatherTest,
+  updateState,
+  onCheckForUpdates,
+  onInstallAvailableUpdate,
+  onOpenReleasesPage,
   onClose,
 }: SettingsDrawerProps) {
   const [subTab, setSubTab] = useState<SettingsSubTab>(initialSubTab);
@@ -304,6 +319,14 @@ export function SettingsDrawer({
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{label}</span>
+                {id === 'about' &&
+                  (updateState.phase === 'available' ||
+                    updateState.phase === 'downloading') && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-auto w-1.5 h-1.5 rounded-full bg-light-primary shrink-0"
+                    />
+                  )}
               </button>
             );
           })}
@@ -763,6 +786,231 @@ export function SettingsDrawer({
                   )}
                 </button>
               </div>
+
+              {/* Software Update Card */}
+              {(() => {
+                const progress = formatDownloadProgress(
+                  updateState.downloadedBytes,
+                  updateState.totalBytes
+                );
+                const isBusy =
+                  updateState.phase === 'checking' ||
+                  updateState.phase === 'downloading' ||
+                  updateState.phase === 'installing';
+                const isTauri = runtimeInfo.runtime === 'tauri';
+                const statusBadge =
+                  updateState.phase === 'up-to-date'
+                    ? {
+                        text: '已是最新',
+                        cls: 'bg-holiday-mint-tint text-light-primary border-light-primary/25',
+                      }
+                    : updateState.phase === 'available' && updateState.release
+                    ? {
+                        text: `新版本 v${updateState.release.version}`,
+                        cls: 'bg-holiday-mint-tint text-light-primary border-light-primary/35',
+                      }
+                    : updateState.phase === 'downloading'
+                    ? {
+                        text: '下载中',
+                        cls: 'bg-weather-sky-tint text-light-secondary border-light-secondary/30',
+                      }
+                    : updateState.phase === 'installing'
+                    ? {
+                        text: '安装中',
+                        cls: 'bg-holiday-mint-tint text-light-primary border-light-primary/35',
+                      }
+                    : updateState.phase === 'error'
+                    ? {
+                        text: '检查失败',
+                        cls: 'bg-light-error-container/70 text-light-error border-light-error/30',
+                      }
+                    : updateState.phase === 'web-only'
+                    ? {
+                        text: 'Web 预览',
+                        cls: 'bg-weather-sky-tint text-light-secondary border-light-secondary/30',
+                      }
+                    : null;
+
+                const statusText = (() => {
+                  switch (updateState.phase) {
+                    case 'checking':
+                      return '正在连接 GitHub 检查新版本…';
+                    case 'up-to-date':
+                      return `当前 v${runtimeInfo.version} 已是最新正式版本`;
+                    case 'available':
+                      return updateState.release
+                        ? `发现新版本 v${updateState.release.version}，点击立即下载并安装`
+                        : '发现新版本，可立即更新';
+                    case 'downloading':
+                      return `正在下载 v${updateState.release?.version ?? ''}（${progress.label}）`;
+                    case 'installing':
+                      return '下载完成，正在安装更新并自动重启…';
+                    case 'web-only':
+                      return updateState.release
+                        ? `发现新版本 v${updateState.release.version}（仅桌面端支持自动安装）`
+                        : `当前 v${runtimeInfo.version} 已是最新（自动安装仅支持桌面端）`;
+                    case 'error':
+                      return updateState.errorMessage || '检查或下载更新失败';
+                    default:
+                      return isTauri
+                        ? '检查 GitHub Releases 最新正式版本并一键更新'
+                        : 'Web 预览模式支持检查版本，手动前往 Releases 下载';
+                  }
+                })();
+
+                return (
+                  <div className="rounded-md border border-light-outline-variant/50 bg-light-surface-container-lowest px-2.5 py-2 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-col gap-0.5 min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-title text-[12px] font-semibold text-light-on-surface whitespace-nowrap">
+                            软件更新
+                          </span>
+                          {statusBadge && (
+                            <span
+                              className={`px-1.5 py-px rounded border font-mono text-[10px] font-medium tabular-nums truncate ${statusBadge.cls}`}
+                            >
+                              {statusBadge.text}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`font-body text-[11px] leading-snug break-words ${
+                            updateState.phase === 'error'
+                              ? 'text-light-error'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          {statusText}
+                        </span>
+                      </div>
+
+                      {updateState.phase === 'available' && isTauri ? (
+                        <button
+                          type="button"
+                          onClick={onInstallAvailableUpdate}
+                          className="px-2.5 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-[11px] inline-flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" />
+                          <span>立即更新</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={onCheckForUpdates}
+                          className="px-2 py-1 rounded border border-light-outline-variant/55 bg-light-surface-container-low/70 hover:bg-holiday-mint-tint hover:border-light-primary/40 hover:text-light-primary font-label text-[11px] text-light-on-surface inline-flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap disabled:opacity-55"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${isBusy ? 'animate-spin' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {updateState.phase === 'checking'
+                              ? '检查中…'
+                              : updateState.phase === 'downloading'
+                              ? progress.percent !== null
+                                ? `下载 ${progress.percent}%`
+                                : '下载中…'
+                              : updateState.phase === 'installing'
+                              ? '安装中…'
+                              : updateState.phase === 'error'
+                              ? '重试检查'
+                              : '检查更新'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {(updateState.phase === 'downloading' ||
+                      updateState.phase === 'installing') && (
+                      <div className="flex flex-col gap-1">
+                        <div className="h-1.5 w-full rounded-full bg-light-surface-container-high overflow-hidden">
+                          <div
+                            className={`h-full rounded-full bg-light-primary transition-all duration-150 ${
+                              updateState.phase === 'downloading' &&
+                              progress.percent === null
+                                ? 'w-1/2 animate-pulse'
+                                : ''
+                            }`}
+                            style={
+                              updateState.phase === 'installing'
+                                ? { width: '100%' }
+                                : progress.percent !== null
+                                ? { width: `${progress.percent}%` }
+                                : undefined
+                            }
+                          />
+                        </div>
+                        <span className="font-body text-[10px] text-light-on-surface-variant">
+                          {updateState.phase === 'installing'
+                            ? '正在应用更新包并重启 icalendar…'
+                            : '下载完成并验证签名后将自动安装并重启'}
+                        </span>
+                      </div>
+                    )}
+
+                    {(updateState.phase === 'available' ||
+                      updateState.phase === 'web-only') &&
+                      updateState.release && (
+                        <div className="rounded bg-light-surface-container-low/75 px-2 py-1.5 max-h-[68px] overflow-y-auto">
+                          <p className="font-body text-[11px] leading-snug text-light-on-surface whitespace-pre-line break-words">
+                            {updateState.release.notes}
+                          </p>
+                        </div>
+                      )}
+
+                    {(updateState.phase === 'error' ||
+                      updateState.phase === 'web-only') && (
+                      <div className="flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenReleasesPage(
+                              updateState.release?.releaseUrl ?? APP_RELEASES_URL
+                            )
+                          }
+                          className="px-2 py-0.5 rounded border border-light-outline-variant/55 bg-light-surface-container-low/60 hover:bg-holiday-mint-tint hover:border-light-primary/40 hover:text-light-primary font-label text-[11px] text-light-on-surface inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                        >
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          <span>前往 Releases 下载</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="pt-1.5 border-t border-light-outline-variant/30 flex items-center justify-between gap-2">
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-body text-[11px] text-light-on-surface">
+                          自动检查更新
+                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-body text-[10px] text-light-on-surface-variant">
+                            启动后及每 12 小时静默检查
+                          </span>
+                          {generalSettings.skippedUpdateVersion && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateGeneralSettings({ skippedUpdateVersion: null })
+                              }
+                              className="font-label text-[10px] text-light-primary hover:underline whitespace-nowrap"
+                            >
+                              恢复已忽略的 v{generalSettings.skippedUpdateVersion}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <ToggleSwitch
+                        checked={generalSettings.autoCheckUpdates}
+                        onChange={(v) =>
+                          onUpdateGeneralSettings({ autoCheckUpdates: v })
+                        }
+                        label="自动检查更新"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Runtime & Local Data Card */}
               <div className="rounded-md border border-light-outline-variant/50 bg-light-surface-container-lowest px-2.5 py-2 flex flex-col gap-1.5">
