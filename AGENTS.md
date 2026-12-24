@@ -36,6 +36,7 @@
 - **前端生产构建**：`npm run build`
 - **Rust 单元测试**：`cargo test --manifest-path src-tauri/Cargo.toml`
 - **桌面开发预览**：`npm run tauri:dev`（纯浏览器预览：`npm run dev`）
+- **发布版本准备**：`npm run release:prepare -- <version>`（同步更新 `package.json`、`package-lock.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` 并运行校验；推送 `v<version>` Tag 后由 `.github/workflows/release.yml` 自动打包 Windows 安装包并发布 GitHub Release）
 
 > 在新建的独立 `git worktree` 中运行时，如果目录内没有 `node_modules/`，先执行 `npm ci` 再运行上述前端校验命令。
 

@@ -1,0 +1,234 @@
+name: Release (Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 Git Tag（例如 v1.0.1，需已存在）"
+        required: true
+        type: string
+      draft:
+        description: "构建上传后保留为 Draft（不自动公开）"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  create-release:
+    name: Validate version & prepare release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+      tag: ${{ env.TAG }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Verify tag matches package, Tauri, and Cargo versions
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.TAG;
+            const expected = tag.replace(/^v/, "");
+            const pkgVer = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const tauriVer = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const cargoText = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            const cargoMatch = cargoText.match(/^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+            const cargoVer = cargoMatch ? cargoMatch[1] : "";
+
+            const mismatches = [];
+            if (pkgVer !== expected) mismatches.push(`package.json (${pkgVer})`);
+            if (tauriVer !== expected) mismatches.push(`src-tauri/tauri.conf.json (${tauriVer})`);
+            if (cargoVer !== expected) mismatches.push(`src-tauri/Cargo.toml (${cargoVer})`);
+
+            if (mismatches.length) {
+              console.error(`Tag ${tag} (expected ${expected}) does not match: ${mismatches.join(", ")}`);
+              console.error("Run `npm run release:prepare <version>` before tagging.");
+              process.exit(1);
+            }
+            console.log(`All version files match ${tag} (${expected}).`);
+          '
+
+      - id: release
+        name: Create or reuse draft GitHub Release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = process.env.TAG;
+            const { owner, repo } = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
+            const existing = releases.find((r) => r.tag_name === tag);
+            if (existing) {
+              if (!existing.draft) {
+                core.setFailed(`Release ${tag} is already published.`);
+                return;
+              }
+              core.info(`Reusing existing draft release ${existing.id} for ${tag}`);
+              core.setOutput('id', String(existing.id));
+              return;
+            }
+
+            const previous = releases.find((r) => !r.draft && !r.prerelease);
+            const { data: notes } = await github.rest.repos.generateReleaseNotes({
+              owner,
+              repo,
+              tag_name: tag,
+              ...(previous ? { previous_tag_name: previous.tag_name } : {}),
+            });
+
+            const { data } = await github.rest.repos.createRelease({
+              owner,
+              repo,
+              tag_name: tag,
+              name: `icalendar ${tag}`,
+              draft: true,
+              prerelease: tag.includes('-'),
+              body: notes.body,
+            });
+            core.info(`Created draft release ${data.id} for ${tag}`);
+            core.setOutput('id', String(data.id));
+
+  build-windows:
+    name: Build & upload Windows installers
+    needs: create-release
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-release.outputs.tag }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend & Rust verification
+        run: |
+          npm run lint
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri Windows installers (NSIS & MSI)
+        run: npm run tauri:build
+
+      - name: Collect installers and generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $outDir = "release-assets"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $files = @(
+            Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+            Get-ChildItem -Path "src-tauri/target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+          )
+          if ($files.Count -eq 0) {
+            Write-Error "No Windows installer artifacts (.exe / .msi) were produced."
+            exit 1
+          }
+          $checksumLines = @()
+          foreach ($f in $files) {
+            Copy-Item -Path $f.FullName -Destination $outDir
+            $hash = (Get-FileHash -Path $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $checksumLines += "$hash  $($f.Name)"
+            Write-Host "Collected: $($f.Name) ($hash)"
+          }
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Resolve-Path $outDir) "SHA256SUMS.txt"),
+            ($checksumLines -join "`n") + "`n",
+            [System.Text.UTF8Encoding]::new($false)
+          )
+
+      - name: Upload Windows installers to draft release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+            const release_id = Number(process.env.RELEASE_ID);
+            const dir = 'release-assets';
+
+            const existingAssets = await github.paginate(github.rest.repos.listReleaseAssets, {
+              owner,
+              repo,
+              release_id,
+              per_page: 100,
+            });
+
+            const names = fs.readdirSync(dir).sort();
+            for (const name of names) {
+              const dup = existingAssets.find((a) => a.name === name);
+              if (dup) {
+                core.info(`Replacing existing asset: ${name}`);
+                await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: dup.id });
+              }
+              const fullPath = path.join(dir, name);
+              const data = fs.readFileSync(fullPath);
+              const contentType = name.endsWith('.txt') ? 'text/plain; charset=utf-8' : 'application/octet-stream';
+              await github.rest.repos.uploadReleaseAsset({
+                owner,
+                repo,
+                release_id,
+                name,
+                data,
+                headers: {
+                  'content-type': contentType,
+                  'content-length': data.length,
+                },
+              });
+              core.info(`Uploaded: ${name} (${data.length} bytes)`);
+            }
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [create-release, build-windows]
+    if: ${{ inputs.draft != true }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark draft release as published
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const release_id = Number(process.env.RELEASE_ID);
+            const { data } = await github.rest.repos.updateRelease({
+              owner,
+              repo,
+              release_id,
+              draft: false,
+            });
+            core.info(`Published release: ${data.html_url}`);
