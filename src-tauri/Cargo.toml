@@ -1,6 +1,6 @@
 [package]
 name = "icalendar"
-version = "1.0.1"
+version = "1.0.2"
 description = "icalendar — 轻量桌面个人日历 · 天气 · 每日备忘 · 闹钟提醒"
 authors = ["icalendar"]
 edition = "2021"
