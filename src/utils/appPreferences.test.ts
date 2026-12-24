@@ -15,6 +15,8 @@ test('mergeGeneralSettings defaults to autoStart enabled, date tray icon, and li
   assert.equal(defaults.accentColor, 'teal');
   assert.equal(defaults.autoHideOnBlur, true);
   assert.equal(defaults.showZodiacAnimation, true);
+  assert.equal(defaults.autoCheckUpdates, true);
+  assert.equal(defaults.skippedUpdateVersion, null);
 });
 
 test('mergeGeneralSettings preserves valid overrides and sanitizes invalid values', () => {
@@ -25,6 +27,8 @@ test('mergeGeneralSettings preserves valid overrides and sanitizes invalid value
     accentColor: 'blue',
     autoHideOnBlur: false,
     showZodiacAnimation: false,
+    autoCheckUpdates: false,
+    skippedUpdateVersion: 'v1.0.2',
   });
   assert.equal(merged.autoStart, false);
   assert.equal(merged.trayIconMode, 'temp');
@@ -32,17 +36,23 @@ test('mergeGeneralSettings preserves valid overrides and sanitizes invalid value
   assert.equal(merged.accentColor, 'blue');
   assert.equal(merged.autoHideOnBlur, false);
   assert.equal(merged.showZodiacAnimation, false);
+  assert.equal(merged.autoCheckUpdates, false);
+  assert.equal(merged.skippedUpdateVersion, '1.0.2');
 
   const sanitized = mergeGeneralSettings({
     trayIconMode: 'invalid' as never,
     themeMode: 'neon' as never,
     accentColor: 'pink' as never,
     showZodiacAnimation: 'yes' as never,
+    autoCheckUpdates: 'true' as never,
+    skippedUpdateVersion: '   ',
   });
   assert.equal(sanitized.trayIconMode, 'date');
   assert.equal(sanitized.themeMode, 'light');
   assert.equal(sanitized.accentColor, 'teal');
   assert.equal(sanitized.showZodiacAnimation, true);
+  assert.equal(sanitized.autoCheckUpdates, true);
+  assert.equal(sanitized.skippedUpdateVersion, null);
 });
 
 test('resolveEffectiveTheme resolves system preference and explicit light/dark modes', () => {

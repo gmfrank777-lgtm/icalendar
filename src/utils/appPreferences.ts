@@ -9,6 +9,8 @@ export interface GeneralSettings {
   accentColor: AccentColor;
   autoHideOnBlur: boolean;
   showZodiacAnimation: boolean;
+  autoCheckUpdates: boolean;
+  skippedUpdateVersion: string | null;
 }
 
 export const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
@@ -18,6 +20,8 @@ export const DEFAULT_GENERAL_SETTINGS: GeneralSettings = {
   accentColor: 'teal',
   autoHideOnBlur: true,
   showZodiacAnimation: true,
+  autoCheckUpdates: true,
+  skippedUpdateVersion: null,
 };
 
 export const ACCENT_SWATCHES: Array<{
@@ -63,6 +67,15 @@ export function mergeGeneralSettings(
       typeof partial.showZodiacAnimation === 'boolean'
         ? partial.showZodiacAnimation
         : DEFAULT_GENERAL_SETTINGS.showZodiacAnimation,
+    autoCheckUpdates:
+      typeof partial.autoCheckUpdates === 'boolean'
+        ? partial.autoCheckUpdates
+        : DEFAULT_GENERAL_SETTINGS.autoCheckUpdates,
+    skippedUpdateVersion:
+      typeof partial.skippedUpdateVersion === 'string' &&
+      partial.skippedUpdateVersion.trim().length > 0
+        ? partial.skippedUpdateVersion.trim().replace(/^v/i, '').slice(0, 64)
+        : null,
   };
 }
 

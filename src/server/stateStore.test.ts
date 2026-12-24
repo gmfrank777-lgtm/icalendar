@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   DesktopStateStore,
   sanitizeCityPreference,
+  sanitizeGeneralSettings,
   sanitizeNotes,
   sanitizeReminders,
 } from './stateStore';
@@ -40,6 +41,17 @@ test('sanitizers accept valid desktop payloads and reject malformed inputs', () 
   assert.equal(validNotes?.[1]?.date, '2026-12-18');
   assert.equal(validNotes?.[2]?.date, undefined);
   assert.equal(sanitizeNotes('not-an-array'), null);
+
+  // Legacy general settings missing newer update fields remain compatible
+  const legacyGeneral = sanitizeGeneralSettings({
+    themeMode: 'dark',
+    accentColor: 'blue',
+  });
+  assert.equal(legacyGeneral?.themeMode, 'dark');
+  assert.equal(legacyGeneral?.accentColor, 'blue');
+  assert.equal(legacyGeneral?.autoCheckUpdates, true);
+  assert.equal(legacyGeneral?.skippedUpdateVersion, null);
+  assert.equal(sanitizeGeneralSettings('invalid'), null);
 });
 
 test('DesktopStateStore persists and recovers state across reads', () => {
@@ -63,6 +75,10 @@ test('DesktopStateStore persists and recovers state across reads', () => {
       { id: 'n-test', title: '备忘', body: '正文' },
       { id: 'n-dated', title: '12/22 事项', body: '提交版本', date: '2026-12-22' },
     ]);
+    store.updateGeneral({
+      autoCheckUpdates: false,
+      skippedUpdateVersion: 'v1.0.2',
+    });
 
     const reloaded = store.read();
     assert.deepEqual(reloaded.city, { label: '苏州市 · 姑苏区', isAuto: false });
@@ -70,6 +86,8 @@ test('DesktopStateStore persists and recovers state across reads', () => {
     assert.equal(reloaded.notes?.[0]?.title, '备忘');
     assert.equal(reloaded.notes?.[0]?.date, undefined);
     assert.equal(reloaded.notes?.[1]?.date, '2026-12-22');
+    assert.equal(reloaded.general?.autoCheckUpdates, false);
+    assert.equal(reloaded.general?.skippedUpdateVersion, '1.0.2');
 
     // Corrupt file recovery
     fs.writeFileSync(path.join(tmpDir, 'state.json'), '{broken json', 'utf8');

@@ -19,12 +19,14 @@
     "clean": "rm -rf dist server.js src-tauri/target",
     "lint": "tsc --noEmit",
     "release:prepare": "node scripts/release-prepare.mjs",
-    "test": "tsx --test src/utils/widgetLogic.test.ts src/utils/weatherService.test.ts src/utils/alarmScheduler.test.ts src/utils/smartAssistant.test.ts src/utils/appPreferences.test.ts src/utils/zodiacChoreography.test.ts src/data/lunarCalendar.test.ts src/server/stateStore.test.ts scripts/release-prepare.test.ts"
+    "test": "tsx --test src/utils/widgetLogic.test.ts src/utils/weatherService.test.ts src/utils/alarmScheduler.test.ts src/utils/smartAssistant.test.ts src/utils/appPreferences.test.ts src/utils/updateService.test.ts src/utils/zodiacChoreography.test.ts src/data/lunarCalendar.test.ts src/server/stateStore.test.ts scripts/release-prepare.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "@vitejs/plugin-react": "^6.1.1",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",

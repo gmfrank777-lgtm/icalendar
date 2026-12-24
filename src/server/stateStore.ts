@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NoteItem, ReminderItem, RepeatMode } from '../utils/widgetLogic';
+import { mergeGeneralSettings, type GeneralSettings } from '../utils/appPreferences';
 
 export interface CityPreference {
   label: string;
@@ -11,6 +12,7 @@ export interface DesktopState {
   city?: CityPreference;
   reminders?: ReminderItem[];
   notes?: NoteItem[];
+  general?: GeneralSettings;
   updatedAt: string;
 }
 
@@ -87,6 +89,11 @@ export function sanitizeNotes(input: unknown): NoteItem[] | null {
   return cleaned;
 }
 
+export function sanitizeGeneralSettings(input: unknown): GeneralSettings | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  return mergeGeneralSettings(input as Partial<GeneralSettings>);
+}
+
 export class DesktopStateStore {
   private readonly filePath: string;
 
@@ -113,6 +120,8 @@ export class DesktopStateStore {
       if (reminders) state.reminders = reminders;
       const notes = sanitizeNotes(parsed.notes);
       if (notes) state.notes = notes;
+      const general = sanitizeGeneralSettings(parsed.general);
+      if (general) state.general = general;
       return state;
     } catch {
       return { updatedAt: new Date().toISOString() };
@@ -150,5 +159,13 @@ export class DesktopStateStore {
     const current = this.read();
     this.write({ ...current, notes, updatedAt: new Date().toISOString() });
     return notes;
+  }
+
+  updateGeneral(input: unknown): GeneralSettings | null {
+    const general = sanitizeGeneralSettings(input);
+    if (!general) return null;
+    const current = this.read();
+    this.write({ ...current, general, updatedAt: new Date().toISOString() });
+    return general;
   }
 }

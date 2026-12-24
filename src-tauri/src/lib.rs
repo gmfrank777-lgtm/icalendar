@@ -36,6 +36,7 @@ const EMBEDDED_APP_ICON: &[u8] = include_bytes!("../icons/icon.png");
 struct AppBehaviorState {
     auto_hide_on_blur: AtomicBool,
     alarm_ringing: AtomicBool,
+    allow_close_for_update: AtomicBool,
     last_blur_hide: Mutex<Option<Instant>>,
     suppress_blur_until: Mutex<Option<Instant>>,
     auto_hide_menu: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -46,11 +47,16 @@ impl Default for AppBehaviorState {
         Self {
             auto_hide_on_blur: AtomicBool::new(true),
             alarm_ringing: AtomicBool::new(false),
+            allow_close_for_update: AtomicBool::new(false),
             last_blur_hide: Mutex::new(None),
             suppress_blur_until: Mutex::new(None),
             auto_hide_menu: Mutex::new(None),
         }
     }
+}
+
+fn should_prevent_close_to_tray(allow_close_for_update: bool) -> bool {
+    !allow_close_for_update
 }
 
 fn suppress_blur_for(app: &AppHandle, duration: Duration) {
@@ -742,6 +748,11 @@ fn set_auto_hide_on_blur(state: State<'_, AppBehaviorState>, enabled: bool) {
 }
 
 #[tauri::command]
+fn prepare_for_app_update(state: State<'_, AppBehaviorState>, active: bool) {
+    state.allow_close_for_update.store(active, Ordering::SeqCst);
+}
+
+#[tauri::command]
 fn send_gentle_notification(app: AppHandle, title: String, body: String) {
     send_os_notification(&app, &title, &body);
 }
@@ -770,6 +781,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -897,10 +910,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            // Clicking window close hides to system tray instead of terminating the app
+            // Clicking window close hides to system tray instead of terminating the app,
+            // unless an in-app update installation has explicitly requested exit.
             WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                let _ = window.hide();
+                let state = window.app_handle().state::<AppBehaviorState>();
+                if should_prevent_close_to_tray(
+                    state.allow_close_for_update.load(Ordering::SeqCst),
+                ) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
             // Clicking outside hides smoothly back to tray (when enabled and no alarm is ringing)
             WindowEvent::Focused(false) => {
@@ -971,6 +990,7 @@ pub fn run() {
             set_auto_start,
             get_auto_hide_on_blur,
             set_auto_hide_on_blur,
+            prepare_for_app_update,
             send_gentle_notification,
             get_activity_snapshot,
             reset_work_streak,
@@ -1086,5 +1106,11 @@ mod tests {
         assert!(!migrate_legacy_state_file(&current_dir, &target));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn close_to_tray_yields_when_app_update_is_installing() {
+        assert!(should_prevent_close_to_tray(false));
+        assert!(!should_prevent_close_to_tray(true));
     }
 }
