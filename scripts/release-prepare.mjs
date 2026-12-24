@@ -65,9 +65,34 @@ export function updateCargoTomlVersion(text, nextVersion) {
   return text.replace(re, `$1${nextVersion}$3`);
 }
 
+function buildChildEnv(cwd) {
+  const binDir = path.join(cwd, 'node_modules', '.bin');
+  const env = {};
+  let rawPath = '';
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.toLowerCase() === 'path') {
+      if (v) rawPath = rawPath ? `${v}${path.delimiter}${rawPath}` : v;
+    } else if (v !== undefined) {
+      env[k] = v;
+    }
+  }
+  const seen = new Set();
+  const deduped = [binDir, ...rawPath.split(path.delimiter)]
+    .map((entry) => entry.trim())
+    .filter((entry) => {
+      if (!entry) return false;
+      const key = process.platform === 'win32' ? entry.toLowerCase() : entry;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  env.PATH = deduped.join(path.delimiter);
+  return env;
+}
+
 function runCommand(cmd, cwd) {
   console.log(`\n> ${cmd}`);
-  execSync(cmd, { cwd, stdio: 'inherit' });
+  execSync(cmd, { cwd, stdio: 'inherit', env: buildChildEnv(cwd) });
 }
 
 function main() {
