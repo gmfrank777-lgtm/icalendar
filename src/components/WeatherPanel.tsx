@@ -392,6 +392,7 @@ export function WeatherPanel({
       <div className="grid grid-cols-7 gap-0.5 sm:gap-gutter-xs">
         {sevenDays.map((day, idx) => {
           const isSelected = idx === selectedDayIdx;
+          const dayIcon = idx === 0 && liveWeather ? liveWeather.currentIcon : day.icon;
           return (
             <button
               key={day.dayLabel}
@@ -413,7 +414,7 @@ export function WeatherPanel({
               >
                 {day.dayLabel}
               </span>
-              <MiniWeatherIcon kind={day.icon} />
+              <MiniWeatherIcon kind={dayIcon} />
               <span className="font-body text-[11px] sm:text-body-sm text-light-on-surface tabular-nums whitespace-nowrap">
                 <strong>{day.high}°</strong>{' '}
                 <span className="text-light-on-surface-variant">{day.low}°</span>
