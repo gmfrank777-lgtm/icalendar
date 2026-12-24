@@ -138,11 +138,11 @@ export function parseOpenMeteoForecast(
       ? Math.round(currentTempRaw)
       : Math.round(dailyMax[0]);
   const currentWeather = wmoCodeToWeather(
-    typeof currentCodeRaw === 'number' ? currentCodeRaw : dailyCodes[0]
+    typeof currentCodeRaw === 'number' ? currentCodeRaw : (dailyCodes[0] ?? 2)
   );
 
   const sevenDays: DayForecast[] = dailyTimes.slice(0, 7).map((dateStr, idx) => {
-    const mapped = wmoCodeToWeather(dailyCodes[idx] ?? 2);
+    const mapped = idx === 0 ? currentWeather : wmoCodeToWeather(dailyCodes[idx] ?? 2);
     let high = Math.round(dailyMax[idx] ?? currentTemp);
     let low = Math.round(dailyMin[idx] ?? high);
     if (idx === 0) {
@@ -358,7 +358,7 @@ export function parseMetNorwayForecast(
       entries.find((e) => e.hour >= 11 && e.hour <= 15) ??
       entries[Math.floor(entries.length / 2)] ??
       entries[0];
-    const mapped = metSymbolToWeather(midday?.symbol);
+    const mapped = idx === 0 ? currentWeather : metSymbolToWeather(midday?.symbol);
     return {
       dayLabel: formatForecastDayLabel(dateStr, idx),
       date: dateStr,

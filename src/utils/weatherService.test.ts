@@ -166,6 +166,8 @@ test('parseOpenMeteoForecast maps real API payload to 7 days and 8 hourly points
   assert.equal(parsed.updatedAt, '10:20');
   assert.equal(parsed.sevenDays.length, 7);
   assert.equal(parsed.sevenDays[0].dayLabel, '今天');
+  assert.equal(parsed.sevenDays[0].cond, parsed.currentCond);
+  assert.equal(parsed.sevenDays[0].icon, parsed.currentIcon);
   assert.equal(parsed.sevenDays[1].dayLabel, '周六19');
   assert.equal(parsed.sevenDays[1].cond, '大雪');
   assert.equal(parsed.sevenDays[1].icon, 'snow');
@@ -180,6 +182,56 @@ test('parseOpenMeteoForecast maps real API payload to 7 days and 8 hourly points
   assert.equal(parsed.hourlyByDay[0][1].time, '13:00');
   assert.equal(parsed.hourlyByDay[1][0].time, '00:00');
   assert.equal(parsed.hourlyByDay[1][7].time, '21:00');
+});
+
+test('parseOpenMeteoForecast aligns today icon and condition with live current weather when daily[0] differs', () => {
+  const days = [
+    '2026-12-24',
+    '2026-12-25',
+    '2026-12-26',
+    '2026-12-27',
+    '2026-12-28',
+    '2026-12-29',
+    '2026-12-30',
+  ];
+  const hourlyTime: string[] = [];
+  const hourlyTemp: number[] = [];
+  const hourlyPrecip: number[] = [];
+  for (let d = 0; d < 7; d++) {
+    for (let h = 0; h < 24; h++) {
+      hourlyTime.push(`${days[d]}T${String(h).padStart(2, '0')}:00`);
+      hourlyTemp.push(8 + (h % 5));
+      hourlyPrecip.push(10);
+    }
+  }
+
+  const raw: OpenMeteoResponse = {
+    // Current is sunny (0), while daily aggregated code for today is rain (61)
+    current: { time: '2026-12-24T15:00', temperature_2m: 12.2, weather_code: 0 },
+    daily: {
+      time: days,
+      weather_code: [61, 3, 2, 0, 1, 63, 71],
+      temperature_2m_max: [13.0, 11.0, 12.0, 14.0, 15.0, 10.0, 6.0],
+      temperature_2m_min: [5.0, 4.0, 3.0, 2.0, 5.0, 4.0, -1.0],
+    },
+    hourly: {
+      time: hourlyTime,
+      temperature_2m: hourlyTemp,
+      precipitation_probability: hourlyPrecip,
+    },
+  };
+
+  const parsed = parseOpenMeteoForecast(raw, new Date(2026, 11, 24, 15, 10));
+  assert.ok(parsed);
+  assert.equal(parsed.currentCond, '晴');
+  assert.equal(parsed.currentIcon, 'sunny');
+  assert.equal(parsed.sevenDays[0].cond, '晴');
+  assert.equal(parsed.sevenDays[0].icon, 'sunny');
+  // Future days still follow daily weather_code
+  assert.equal(parsed.sevenDays[1].cond, '阴');
+  assert.equal(parsed.sevenDays[1].icon, 'overcast');
+  assert.equal(parsed.sevenDays[5].cond, '中雨');
+  assert.equal(parsed.sevenDays[5].icon, 'rain');
 });
 
 test('parseMetNorwayForecast builds 7-day and hourly forecast from UTC timeseries', () => {
@@ -204,8 +256,12 @@ test('parseMetNorwayForecast builds 7-day and hourly forecast from UTC timeserie
   assert.equal(parsed.source, 'met-no');
   assert.equal(parsed.currentTemp, 4);
   assert.equal(parsed.currentCond, '晴');
+  assert.equal(parsed.currentIcon, 'sunny');
   assert.equal(parsed.sevenDays.length, 7);
   assert.equal(parsed.sevenDays[0].dayLabel, '今天');
+  // Even though midday (13:00, idx=1) is 'cloudy', today aligns with live current weather
+  assert.equal(parsed.sevenDays[0].cond, '晴');
+  assert.equal(parsed.sevenDays[0].icon, 'sunny');
   assert.equal(parsed.hourlyByDay.length, 7);
   assert.equal(parsed.hourlyByDay[0].length, 8);
   assert.equal(parsed.hourlyByDay[0][0].time, '10:00');
