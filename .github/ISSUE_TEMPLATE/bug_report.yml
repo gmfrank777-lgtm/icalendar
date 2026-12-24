@@ -1,0 +1,56 @@
+name: Bug 反馈 / Bug report
+description: 报告 icalendar 的功能异常、DPI 显示问题、提醒失效或崩溃
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！每个 Issue 请只描述**一个**问题，尽量保留完整的报错信息、截图或复现步骤，方便维护者和 AI 自动分析定位。
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已搜索[现有 Issues](https://github.com/gmfrank777-lgtm/icalendar/issues?q=is%3Aissue)，确认没有重复提交。
+          required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 请填写版本、操作系统、屏幕分辨率与系统 DPI 缩放（例如 Windows 11 150%）、运行方式（Tauri 桌面版 / `npm run dev` 浏览器预览）。
+      placeholder: |
+        版本：v1.0.0（或提交哈希）
+        系统：Windows 11 24H2，1920x1080 @ 150% 缩放
+        运行方式：Tauri 桌面安装包 / npm run tauri:dev / npm run dev
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请按操作顺序写出从启动应用开始的最小复现步骤。
+      placeholder: |
+        1. 打开 icalendar 并切换到「提醒」页
+        2. 新建一个每天触发的闹钟
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际表现与日志/截图
+      description: 实际发生了什么？可直接粘贴控制台报错、截图或录屏。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望表现
+      description: 你期望应用如何表现？
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息（可选）
+      description: 是否仅在特定主题（浅色/深色）、特定城市或全屏免打扰等场景下触发？

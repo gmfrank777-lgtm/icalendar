@@ -1,0 +1,28 @@
+name: PR check
+
+on:
+  # Runs with read-only permissions and no secrets; only records the PR number.
+  # pr-check-report.yml (workflow_run) performs labelling and commenting safely.
+  pull_request:
+    types: [opened, edited, reopened, ready_for_review, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.event.pull_request.user.type != 'Bot' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$PR_NUMBER" > pr-number.txt
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr-check-number
+          path: pr-number.txt
+          retention-days: 1

@@ -1,0 +1,97 @@
+name: PR check report
+
+on:
+  # Runs from default branch with write access after PR check records the PR number.
+  # Never checks out or executes PR code: only inspects metadata via GitHub API.
+  workflow_run:
+    workflows: ["PR check"]
+    types: [completed]
+
+permissions:
+  actions: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: pr-check-report-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-check-number
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const raw = fs.readFileSync('pr-number.txt', 'utf8').trim();
+            if (!/^[1-9][0-9]*$/.test(raw)) {
+              core.setFailed('pr-number.txt does not hold a positive integer');
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(raw) });
+            if (pr.head.sha !== context.payload.workflow_run.head_sha) {
+              core.info(`#${pr.number} moved on to ${pr.head.sha}; a newer run covers it`);
+              return;
+            }
+            if (pr.user.type === 'Bot' || pr.draft) return;
+
+            const LABEL = 'needs-info';
+            const MARKER = '<!-- pr-check -->';
+            const body = (pr.body || '').replace(/<!--[\s\S]*?-->/g, '');
+            const problems = [];
+
+            const verified = body.match(/^##+\s*How it was verified\s*$([\s\S]*?)(?=^##+\s|(?![\s\S]))/im);
+            if (!verified || !verified[1].trim()) {
+              problems.push('请补全 **How it was verified** 小节：列出实际执行的校验命令与输出结果；涉及可见 UI 改动请附截图。');
+            }
+
+            const issue_number = pr.number;
+            if (verified && verified[1].trim()) {
+              const section = verified[1];
+              const hasMedia =
+                /!\[[^\]]*\]\(|<img\b|<video\b|github\.com\/user-attachments\/|https?:\/\/\S+\.(png|jpe?g|gif|webp|mp4|mov|webm)\b/i.test(section);
+              const optedOut = /no visible change/i.test(section);
+              if (!hasMedia && !optedOut) {
+                const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: issue_number, per_page: 100 });
+                const ui = files
+                  .filter(f => f.status !== 'removed')
+                  .map(f => f.filename)
+                  .filter(name => /^src\/.*\.(tsx|css)$/.test(name) && !/\.(test|spec)\.tsx$/.test(name));
+                if (ui.length) {
+                  const shown = ui.slice(0, 3).map(n => `\`${n}\``).join(', ') + (ui.length > 3 ? ', …' : '');
+                  problems.push(`本 PR 修改了 UI 文件（${shown}）。请在 **How it was verified** 中附上前后对比截图；如无可见界面变化，请写明 \`No visible change\` 并说明已检查项。`);
+                }
+              }
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(c => c.user.type === 'Bot' && c.body.includes(MARKER));
+            const labeled = pr.labels.some(l => l.name === LABEL);
+
+            if (problems.length) {
+              const text = `${MARKER}\n感谢提交 PR！合并评审前请按 [CONTRIBUTING.md](https://github.com/${owner}/${repo}/blob/main/CONTRIBUTING.md) 补全以下信息：\n\n${problems.map(p => `- ${p}`).join('\n')}\n\n编辑 PR 描述后本检查会自动重跑。`;
+              if (existing) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: text });
+              } else {
+                await github.rest.issues.createComment({ owner, repo, issue_number, body: text });
+              }
+              if (!labeled) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: [LABEL] });
+              }
+              return;
+            }
+
+            if (existing) {
+              await github.rest.issues.deleteComment({ owner, repo, comment_id: existing.id });
+              if (labeled) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name: LABEL }).catch(() => {});
+              }
+            }
