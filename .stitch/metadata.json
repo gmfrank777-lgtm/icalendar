@@ -1,0 +1,54 @@
+{
+  "projectId": "5937809925304958485",
+  "title": "Desktop Calendar Widget",
+  "url": "https://stitch.google.com/projects/5937809925304958485",
+  "lastSyncedAt": "2026-12-25T11:41:00+08:00",
+  "designSystem": {
+    "name": "icalendar Desktop Widget",
+    "nodeId": "node_2886196184583226237",
+    "sourceUri": "DESIGN.md",
+    "localPath": ".stitch/DESIGN.md",
+    "widgetDimensions": "540x396",
+    "primaryColor": "#00675A",
+    "secondaryColor": "#0060AB",
+    "tertiaryColor": "#904530",
+    "fonts": ["Red Hat Display", "Commissioner", "Spline Sans Mono"]
+  },
+  "screens": [
+    {
+      "route": "/calendar",
+      "title": "/calendar",
+      "nodeId": "node_17462186623209451099",
+      "sourceUri": "screens/calendar/index.html",
+      "localPath": ".stitch/screens/calendar.html"
+    },
+    {
+      "route": "/weather",
+      "title": "/weather",
+      "nodeId": "node_17998279892808105466",
+      "sourceUri": "screens/weather/index.html",
+      "localPath": ".stitch/screens/weather.html"
+    },
+    {
+      "route": "/reminder",
+      "title": "/reminder",
+      "nodeId": "node_1240009942436705982",
+      "sourceUri": "screens/reminder/index.html",
+      "localPath": ".stitch/screens/reminder.html"
+    },
+    {
+      "route": "/notepad",
+      "title": "/notepad",
+      "nodeId": "node_1321157649915945988",
+      "sourceUri": "screens/notepad/index.html",
+      "localPath": ".stitch/screens/notepad.html"
+    },
+    {
+      "route": "/settings",
+      "title": "/settings",
+      "nodeId": "node_4876612310141593834",
+      "sourceUri": "screens/settings/index.html",
+      "localPath": ".stitch/screens/settings.html"
+    }
+  ]
+}

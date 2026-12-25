@@ -60,3 +60,10 @@
 - 标题采用 Conventional Commits 格式，例如：`fix(reminder): skip expired one-shot alarms on startup`、`feat(notepad): support keyword filtering`。
 - 解决 Issue 时在 PR 描述中写 `Closes #<n>`。
 - **How it was verified** 必填；若改动了 `src/` 下的 `.tsx`/`.css` 文件且无可见界面变化，明确写 `No visible change` 并说明检查项，否则附上浅色/深色主题前后对比截图。
+
+## Google Stitch 同步规范
+
+- **关联的 Stitch Project ID**：`5937809925304958485`
+- **设计规范唯一事实来源**：`.stitch/DESIGN.md`
+- **从 Stitch 同步到代码时**：只更新 UI 结构、视觉 Token 和 Tailwind 样式，禁止覆盖或删除现有业务逻辑、路由状态和后端 API 逻辑。
+- **从代码同步回 Stitch 时**：先同步更新 `.stitch/DESIGN.md`，再通过 `stitch::code-to-design` 或 `stitch::manage-design-system` 上传。
