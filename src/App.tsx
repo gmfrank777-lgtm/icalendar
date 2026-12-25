@@ -26,6 +26,7 @@ import {
   getBuildAppVersion,
   getDesktopActivitySnapshot,
   getDesktopAutoStart,
+  getDesktopRuntimeInfo,
   hideDesktopWindow,
   isTauriRuntime,
   listenAutoHideChanged,
@@ -252,6 +253,7 @@ export default function App() {
     useState<SettingsSubTab>('general');
   const [activity, setActivity] = useState<ActivitySnapshot | null>(null);
   const [activeNudge, setActiveNudge] = useState<SmartNudge | null>(null);
+  const [isStoreManaged, setIsStoreManaged] = useState<boolean>(false);
   const [updateState, dispatchUpdate] = useReducer(
     reduceUpdateState,
     undefined,
@@ -284,6 +286,19 @@ export default function App() {
   const waterSnoozeUntilRef = useRef<number>(0);
   const workSnoozeUntilRef = useRef<number>(0);
   const inTauri = isTauriRuntime();
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let active = true;
+    void getDesktopRuntimeInfo().then((info) => {
+      if (active) {
+        setIsStoreManaged(info.distribution === 'microsoft-store');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [inTauri]);
 
   remindersRef.current = reminders;
   ringingAlarmsRef.current = ringingAlarms;
@@ -851,7 +866,7 @@ export default function App() {
       release: UpdateReleaseInfo,
       fromBanner: boolean
     ) => {
-      if (updateBusyRef.current) return;
+      if (updateBusyRef.current || isStoreManaged) return;
       updateBusyRef.current = true;
       dispatchUpdate({ type: 'DOWNLOAD_START', release });
 
@@ -911,7 +926,7 @@ export default function App() {
       autoInstallOnManual: boolean,
       showErrorInBanner = false
     ) => {
-      if (updateBusyRef.current) return;
+      if (updateBusyRef.current || isStoreManaged) return;
 
       if (!inTauri) {
         if (trigger === 'auto') return;
@@ -1011,12 +1026,13 @@ export default function App() {
         );
       }
     },
-    [closePendingUpdateHandle, inTauri, installDesktopUpdateHandle]
+    [closePendingUpdateHandle, inTauri, installDesktopUpdateHandle, isStoreManaged]
   );
 
   // Automatic background update check on desktop: 10s after launch + every 12 hours
+  // Disabled for Microsoft Store (MSIX) builds, where updates are managed by the Store.
   useEffect(() => {
-    if (!inTauri || !generalSettings.autoCheckUpdates) return;
+    if (!inTauri || isStoreManaged || !generalSettings.autoCheckUpdates) return;
     const startupTimer = window.setTimeout(() => {
       void runUpdateCheck('auto', false);
     }, AUTO_UPDATE_STARTUP_DELAY_MS);
@@ -1027,7 +1043,7 @@ export default function App() {
       window.clearTimeout(startupTimer);
       window.clearInterval(pollTimer);
     };
-  }, [generalSettings.autoCheckUpdates, inTauri, runUpdateCheck]);
+  }, [generalSettings.autoCheckUpdates, inTauri, isStoreManaged, runUpdateCheck]);
 
   const handleManualCheckUpdates = useCallback(() => {
     void runUpdateCheck('manual', true);
@@ -1073,6 +1089,7 @@ export default function App() {
 
   const hasAvailableUpdateDot =
     inTauri &&
+    !isStoreManaged &&
     updateState.phase === 'available' &&
     updateState.release !== null &&
     normalizeVersionTag(updateState.release.version) !==
@@ -1080,6 +1097,7 @@ export default function App() {
 
   const showMainUpdateBanner =
     inTauri &&
+    !isStoreManaged &&
     !settingsOpen &&
     ringingAlarms.length === 0 &&
     !activeNudge &&

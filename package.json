@@ -21,8 +21,9 @@
     "tauri:build": "tauri build",
     "clean": "rm -rf dist server.js src-tauri/target",
     "lint": "tsc --noEmit",
+    "msix:pack": "node scripts/build-msix.mjs",
     "release:prepare": "node scripts/release-prepare.mjs",
-    "test": "tsx --test src/utils/widgetLogic.test.ts src/utils/weatherService.test.ts src/utils/alarmScheduler.test.ts src/utils/smartAssistant.test.ts src/utils/appPreferences.test.ts src/utils/updateService.test.ts src/utils/zodiacChoreography.test.ts src/data/lunarCalendar.test.ts src/server/stateStore.test.ts scripts/release-prepare.test.ts"
+    "test": "tsx --test src/utils/widgetLogic.test.ts src/utils/weatherService.test.ts src/utils/alarmScheduler.test.ts src/utils/smartAssistant.test.ts src/utils/appPreferences.test.ts src/utils/updateService.test.ts src/utils/zodiacChoreography.test.ts src/data/lunarCalendar.test.ts src/server/stateStore.test.ts scripts/release-prepare.test.ts scripts/build-msix.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

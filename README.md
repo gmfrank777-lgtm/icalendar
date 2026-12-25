@@ -110,16 +110,11 @@ cargo test --manifest-path src-tauri/Cargo.toml
 - `PORT`：Node.js 本地预览服务端口，默认为 `3000`。
 - `DESKTOP_DATA_DIR`：Node.js 本地状态文件 `state.json` 保存目录，默认为 `./data`。
 
-## Code signing policy
+## 安装验证、签名与隐私说明
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Authors / Committers**: Frank King ([@gmfrank777-lgtm](https://github.com/gmfrank777-lgtm))
-- **Reviewers**: Frank King ([@gmfrank777-lgtm](https://github.com/gmfrank777-lgtm))
-- **Approvers**: Frank King ([@gmfrank777-lgtm](https://github.com/gmfrank777-lgtm))
-- **Privacy policy**: This program will not transfer any personal user data to other networked systems unless specifically requested by the user or the person installing or operating it. All notes, reminders, and preferences are stored locally; optional weather, holiday, network city detection, and update check requests only query documented public endpoints.
-
-完整的代码签名政策、团队权限说明、隐私政策与第三方服务列表见 [Code signing policy](./docs/CODE_SIGNING_POLICY.md)。
+- **Microsoft Store（MSIX）**：项目已内置 MSIX 打包流程（`npm run msix:pack`），提交至 Microsoft Store 后由微软官方自动签名并托管更新，详见 [Microsoft Store 发布指南](./docs/MICROSOFT_STORE_RELEASE.md)。
+- **GitHub Releases 独立安装包**：每个版本均通过 GitHub Actions 自动构建并附带 `SHA256SUMS.txt` 与 Tauri 更新签名（`.sig`）。因独立安装包暂未配备商业 Authenticode 证书，浏览器直接下载运行时 Windows 可能会提示「未知发布者」。
+- **隐私声明**：所有日历、备忘与闹钟数据均仅保存在用户本机，不含任何统计遥测或广告 SDK；完整说明见 [分发、签名与隐私政策](./docs/CODE_SIGNING_POLICY.md)。
 
 ## 开源协议（License）
 

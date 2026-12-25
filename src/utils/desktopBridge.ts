@@ -29,6 +29,7 @@ export interface DesktopRuntimeInfo {
   platform: string;
   arch: string;
   runtime: 'tauri' | 'web';
+  distribution?: 'microsoft-store' | 'standalone';
   dataDir?: string | null;
 }
 
@@ -369,6 +370,7 @@ export async function getDesktopRuntimeInfo(): Promise<DesktopRuntimeInfo> {
     platform: typeof navigator !== 'undefined' ? navigator.platform || 'web' : 'web',
     arch: '',
     runtime: 'web',
+    distribution: 'standalone',
     dataDir: null,
   };
   if (!isTauriRuntime()) return fallback;
@@ -382,6 +384,8 @@ export async function getDesktopRuntimeInfo(): Promise<DesktopRuntimeInfo> {
       platform: info.platform || fallback.platform,
       arch: info.arch || '',
       runtime: 'tauri',
+      distribution:
+        info.distribution === 'microsoft-store' ? 'microsoft-store' : 'standalone',
       dataDir: info.dataDir ?? null,
     };
   } catch {

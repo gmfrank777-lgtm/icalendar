@@ -798,6 +798,25 @@ export function SettingsDrawer({
                   updateState.phase === 'downloading' ||
                   updateState.phase === 'installing';
                 const isTauri = runtimeInfo.runtime === 'tauri';
+                const isStoreManaged = runtimeInfo.distribution === 'microsoft-store';
+
+                if (isStoreManaged) {
+                  return (
+                    <div className="rounded-md border border-light-outline-variant/50 bg-light-surface-container-lowest px-2.5 py-2 flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-title text-[12px] font-semibold text-light-on-surface whitespace-nowrap">
+                          软件更新
+                        </span>
+                        <span className="px-1.5 py-px rounded border bg-holiday-mint-tint text-light-primary border-light-primary/25 font-mono text-[10px] font-medium truncate">
+                          Microsoft Store
+                        </span>
+                      </div>
+                      <span className="font-body text-[11px] leading-snug text-light-on-surface-variant">
+                        当前由 Microsoft Store 分发，版本更新与数字签名由微软商店自动托管。
+                      </span>
+                    </div>
+                  );
+                }
                 const statusBadge =
                   updateState.phase === 'up-to-date'
                     ? {

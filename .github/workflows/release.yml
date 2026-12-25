@@ -96,10 +96,10 @@ jobs:
             const policyFooter = [
               '',
               '---',
-              '### Code signing policy',
+              '### Integrity & Privacy',
               '',
-              'Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).',
-              `See [Code signing policy](https://github.com/${owner}/${repo}/blob/main/docs/CODE_SIGNING_POLICY.md) for team roles, build provenance, and privacy details.`,
+              'Verify downloads with `SHA256SUMS.txt`.',
+              `See [Distribution, Signing & Privacy Policy](https://github.com/${owner}/${repo}/blob/main/docs/CODE_SIGNING_POLICY.md) for verification and privacy details.`,
             ].join('\n');
 
             const { data } = await github.rest.repos.createRelease({
@@ -246,6 +246,21 @@ jobs:
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: signed-installers
+
+      - name: Build Microsoft Store MSIX package
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: npm run msix:pack
+
+      - name: Upload Microsoft Store MSIX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store-msix-${{ needs.create-release.outputs.tag }}
+          path: src-tauri/target/release/bundle/msix/*.msix
+          if-no-files-found: error
 
       - name: Collect installers, updater signatures, and SHA256SUMS.txt
         shell: pwsh

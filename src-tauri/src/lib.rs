@@ -365,7 +365,58 @@ fn toggle_main_window(app: &AppHandle, from_tray_click: bool) {
 }
 
 #[cfg(target_os = "windows")]
+fn get_msix_aumid() -> Option<String> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentApplicationUserModelId(
+            application_user_model_id_length: *mut u32,
+            application_user_model_id: *mut u16,
+        ) -> i32;
+    }
+
+    const ERROR_SUCCESS: i32 = 0;
+    const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
+
+    let mut len: u32 = 0;
+    let status = unsafe { GetCurrentApplicationUserModelId(&mut len, std::ptr::null_mut()) };
+    if status != ERROR_INSUFFICIENT_BUFFER || len == 0 {
+        return None;
+    }
+
+    let mut buf = vec![0u16; len as usize];
+    let status = unsafe { GetCurrentApplicationUserModelId(&mut len, buf.as_mut_ptr()) };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+
+    let trimmed = buf
+        .iter()
+        .position(|&c| c == 0)
+        .map(|pos| &buf[..pos])
+        .unwrap_or(&buf[..]);
+    let aumid = String::from_utf16_lossy(trimmed).trim().to_string();
+    if aumid.is_empty() {
+        None
+    } else {
+        Some(aumid)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn get_msix_aumid() -> Option<String> {
+    None
+}
+
+fn is_msix_packaged() -> bool {
+    get_msix_aumid().is_some()
+}
+
+#[cfg(target_os = "windows")]
 fn ensure_windows_aumid(app: &AppHandle) -> String {
+    if let Some(msix_aumid) = get_msix_aumid() {
+        return msix_aumid;
+    }
+
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
 
@@ -507,6 +558,11 @@ fn get_runtime_info(app: AppHandle) -> serde_json::Value {
     let data_dir = resolve_app_data_dir(&app)
         .ok()
         .map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_string());
+    let distribution = if is_msix_packaged() {
+        "microsoft-store"
+    } else {
+        "standalone"
+    };
     serde_json::json!({
         "name": APP_DISPLAY_NAME,
         "version": app.package_info().version.to_string(),
@@ -514,6 +570,7 @@ fn get_runtime_info(app: AppHandle) -> serde_json::Value {
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "runtime": "tauri",
+        "distribution": distribution,
         "dataDir": data_dir
     })
 }
@@ -799,7 +856,9 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             {
                 let _ = ensure_windows_aumid(app.handle());
-                migrate_legacy_windows_auto_start();
+                if !is_msix_packaged() {
+                    migrate_legacy_windows_auto_start();
+                }
             }
 
             // Register global shortcut Alt+C to toggle bottom-right flyout (non-fatal if occupied)
@@ -1112,5 +1171,10 @@ mod tests {
     fn close_to_tray_yields_when_app_update_is_installing() {
         assert!(should_prevent_close_to_tray(false));
         assert!(!should_prevent_close_to_tray(true));
+    }
+
+    #[test]
+    fn unpackaged_test_process_is_not_detected_as_msix() {
+        assert!(!is_msix_packaged());
     }
 }
