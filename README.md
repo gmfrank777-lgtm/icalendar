@@ -123,6 +123,6 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 ## 开源协议（License）
 
-本项目采用与 [l0ng-ai/openidea](https://github.com/l0ng-ai/openidea) 相同的 **Apache License 2.0** 开源协议，详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。
+本项目采用 **Apache License 2.0** 开源协议，详见 [LICENSE](./LICENSE) 与 [NOTICE](./NOTICE)。
 
 Copyright © 2026 Frank King.
