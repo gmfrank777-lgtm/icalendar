@@ -9,7 +9,7 @@
     "url": "https://github.com/gmfrank777-lgtm/icalendar.git"
   },
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
