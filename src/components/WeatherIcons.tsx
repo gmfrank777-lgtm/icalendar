@@ -424,3 +424,20 @@ export function MiniWeatherIcon({ kind }: { kind: WeatherIconKind }) {
     </svg>
   );
 }
+
+export function PrecipDropletIcon({
+  className = 'w-[8px] h-[10px] shrink-0',
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 10 12"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M5 0.8C5 0.8 1.2 5.2 1.2 7.8C1.2 9.9 2.9 11.5 5 11.5C7.1 11.5 8.8 9.9 8.8 7.8C8.8 5.2 5 0.8 5 0.8Z" />
+    </svg>
+  );
+}

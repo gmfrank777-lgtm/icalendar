@@ -8,11 +8,11 @@ import {
   buildSevenDays,
   findCityByLabel,
   type ChinaCity,
-  type HourlyPoint,
   type LiveWeatherData,
 } from '../data/chinaCities';
-import { HeroWeatherIcon, MiniWeatherIcon } from './WeatherIcons';
+import { HeroWeatherIcon, MiniWeatherIcon, PrecipDropletIcon } from './WeatherIcons';
 import { CustomSelect } from './CustomSelect';
+import { buildHourlyChartLayout } from '../utils/hourlyChart';
 import { filterCities } from '../utils/widgetLogic';
 
 interface WeatherPanelProps {
@@ -26,49 +26,6 @@ interface WeatherPanelProps {
   onSelectCity: (city: ChinaCity, autoFlag: boolean) => void;
   onLocateNetwork: () => void;
   onRefreshWeather: () => void;
-}
-
-function buildHourlyPaths(points: HourlyPoint[]): { areaPath: string; linePath: string } {
-  // Exact reference path for Chengdu default 8-point dataset
-  const isDefaultCurve =
-    points.length === 8 &&
-    points[0].temp === 8 &&
-    points[1].temp === 7 &&
-    points[6].temp === 4 &&
-    points[7].temp === 5;
-
-  if (isDefaultCurve) {
-    const linePath =
-      'M 25 32 C 55 32, 75 38, 95 38 C 120 38, 140 45, 165 45 C 190 45, 210 42, 235 42 C 260 42, 280 41, 305 41 C 330 41, 350 43, 375 43 C 400 43, 420 53, 445 53 C 465 53, 475 48, 485 48';
-    return {
-      linePath,
-      areaPath: `${linePath} L 485 78 L 25 78 Z`,
-    };
-  }
-
-  const temps = points.map((p) => p.temp);
-  const maxT = Math.max(...temps);
-  const minT = Math.min(...temps);
-  const isFlat = maxT === minT;
-  const range = Math.max(1, maxT - minT);
-
-  const xs = [25, 95, 165, 235, 305, 375, 445, 485];
-  const coords = points.map((pt, idx) => {
-    const y = isFlat ? 42 : Math.round(30 + ((maxT - pt.temp) / range) * 24);
-    return { x: xs[idx] ?? 25 + idx * 65, y };
-  });
-
-  let linePath = `M ${coords[0].x} ${coords[0].y}`;
-  for (let i = 1; i < coords.length; i++) {
-    const prev = coords[i - 1];
-    const curr = coords[i];
-    const cx = Math.round((prev.x + curr.x) / 2);
-    linePath += ` C ${cx} ${prev.y}, ${cx} ${curr.y}, ${curr.x} ${curr.y}`;
-  }
-
-  const last = coords[coords.length - 1];
-  const areaPath = `${linePath} L ${last.x} 78 L ${coords[0].x} 78 Z`;
-  return { areaPath, linePath };
 }
 
 export function WeatherPanel({
@@ -100,8 +57,8 @@ export function WeatherPanel({
       buildHourlyForecast(activeDay, selectedDayIdx),
     [liveWeather, activeDay, selectedDayIdx]
   );
-  const { areaPath, linePath } = useMemo(
-    () => buildHourlyPaths(hourlyPoints),
+  const hourlyChart = useMemo(
+    () => buildHourlyChartLayout(hourlyPoints),
     [hourlyPoints]
   );
 
@@ -426,9 +383,9 @@ export function WeatherPanel({
 
       {/* Compact Hourly Area Chart */}
       <div className="pt-gutter-xs">
-        <div className="relative h-20">
+        <div className="relative h-[88px]">
           <svg
-            viewBox="0 0 500 84"
+            viewBox={`0 0 ${hourlyChart.viewBoxWidth} ${hourlyChart.viewBoxHeight}`}
             preserveAspectRatio="none"
             className="w-full h-full block"
             aria-label="24小时气温与降水概率趋势"
@@ -436,47 +393,69 @@ export function WeatherPanel({
             <defs>
               <linearGradient id="hourlyAreaFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" style={{ stopColor: 'var(--color-chart-mint-fill)' }} stopOpacity="0.92" />
-                <stop offset="65%" style={{ stopColor: 'var(--color-holiday-mint-tint)' }} stopOpacity="0.65" />
-                <stop offset="100%" style={{ stopColor: 'var(--color-holiday-mint-tint)' }} stopOpacity="0.18" />
+                <stop offset="65%" style={{ stopColor: 'var(--color-holiday-mint-tint)' }} stopOpacity="0.62" />
+                <stop offset="100%" style={{ stopColor: 'var(--color-holiday-mint-tint)' }} stopOpacity="0.1" />
               </linearGradient>
             </defs>
-            <path d={areaPath} fill="url(#hourlyAreaFill)" />
+            <path d={hourlyChart.areaPath} fill="url(#hourlyAreaFill)" />
             <path
-              d={linePath}
+              d={hourlyChart.linePath}
               fill="none"
               style={{ stroke: 'var(--color-chart-line)' }}
-              strokeWidth="2"
+              strokeWidth="1.75"
+              strokeLinecap="round"
               vectorEffect="non-scaling-stroke"
             />
             <line
-              x1="12"
-              y1="82"
-              x2="492"
-              y2="82"
+              x1={hourlyChart.edgeStartX}
+              y1={hourlyChart.baselineY}
+              x2={hourlyChart.edgeEndX}
+              y2={hourlyChart.baselineY}
               style={{ stroke: 'var(--color-light-outline-variant)' }}
-              strokeOpacity="0.85"
+              strokeOpacity="0.9"
               strokeWidth="1"
               vectorEffect="non-scaling-stroke"
             />
+            {hourlyChart.points.map((pt, idx) => (
+              <line
+                key={`tick-${pt.time}-${idx}`}
+                x1={pt.x}
+                y1={hourlyChart.baselineY}
+                x2={pt.x}
+                y2={hourlyChart.tickEndY}
+                style={{ stroke: 'var(--color-light-outline-variant)' }}
+                strokeOpacity="0.9"
+                strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
           </svg>
-          <div className="absolute inset-0 grid grid-cols-8 text-center pointer-events-none">
-            {hourlyPoints.map((pt) => (
-              <div key={pt.time} className="flex flex-col items-center justify-between pt-0.5 pb-1.5">
-                <span className="text-[11px] sm:text-body-sm leading-none text-light-on-surface-variant tabular-nums">
+          <div className="absolute inset-0 pointer-events-none">
+            {hourlyChart.points.map((pt, idx) => (
+              <div
+                key={`overlay-${pt.time}-${idx}`}
+                style={{ left: `${pt.xPercent}%` }}
+                className="absolute inset-y-0 -translate-x-1/2"
+              >
+                <span
+                  style={{ top: `${pt.yPercent}%` }}
+                  className="absolute left-1/2 -translate-x-1/2 -translate-y-full pb-1 text-[11px] sm:text-body-sm leading-none text-light-on-surface-variant tabular-nums whitespace-nowrap"
+                >
                   {pt.temp}°
                 </span>
-                <span className="text-[11px] sm:text-body-sm leading-none text-light-secondary tabular-nums">
-                  {pt.precip}%
+                <span className="absolute bottom-[9px] left-1/2 -translate-x-1/2 inline-flex items-center justify-center gap-0.5 text-[11px] sm:text-body-sm leading-none text-light-secondary tabular-nums whitespace-nowrap">
+                  <PrecipDropletIcon className="w-[8px] h-[10px] sm:w-[9px] sm:h-[11px] shrink-0" />
+                  <span>{pt.precip}%</span>
                 </span>
               </div>
             ))}
           </div>
         </div>
-        <div className="grid grid-cols-8 text-center mt-gutter-xs">
-          {hourlyPoints.map((pt) => (
+        <div className="grid grid-cols-8 text-center mt-0.5">
+          {hourlyChart.points.map((pt, idx) => (
             <span
-              key={pt.time}
-              className="font-mono text-[10px] sm:text-body-sm text-light-on-surface-variant tabular-nums"
+              key={`time-${pt.time}-${idx}`}
+              className="font-mono text-[10px] sm:text-body-sm text-light-on-surface-variant tabular-nums whitespace-nowrap"
             >
               {pt.time}
             </span>
